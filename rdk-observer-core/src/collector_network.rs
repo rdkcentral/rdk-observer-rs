@@ -30,9 +30,15 @@ pub fn read_system_network() -> anyhow::Result<Vec<SystemNetworkRecord>> {
         .context("failed to identify network namespace")?
         .ino();
 
+    collect_link_records(|| read_link_dump(network_namespace_inode))
+}
+
+fn collect_link_records(
+    mut read_dump: impl FnMut() -> anyhow::Result<Option<Vec<SystemNetworkRecord>>>,
+) -> anyhow::Result<Vec<SystemNetworkRecord>> {
     // A link change can interrupt a multipart dump. Retry with a fresh socket.
     for _ in 0..2 {
-        if let Some(mut records) = read_link_dump(network_namespace_inode)? {
+        if let Some(mut records) = read_dump()? {
             records.sort_by(|a, b| a.name.cmp(&b.name));
             return Ok(records);
         }
@@ -215,5 +221,66 @@ mod tests {
     fn link_record_skips_loopback_and_rejects_truncated_counters() {
         assert!(link_record(&link("lo", 1, None), 99).unwrap().is_none());
         assert!(link_record(&link("eth0", 7, Some(vec![0; 127])), 99).is_err());
+    }
+
+    #[test]
+    fn complete_dump_returns_records_sorted_by_name() {
+        let records = [("wlan0", 4), ("eth0", 7)]
+            .into_iter()
+            .map(|(name, index)| {
+                link_record(&link(name, index, Some(vec![0; 128])), 99)
+                    .unwrap()
+                    .unwrap()
+            })
+            .collect();
+        let mut dump = Some(records);
+
+        let records =
+            collect_link_records(|| Ok(Some(dump.take().expect("expected one dump")))).unwrap();
+        let identities: Vec<_> = records
+            .iter()
+            .map(|record| (record.name.as_str(), record.interface_index))
+            .collect();
+        assert_eq!(identities, [("eth0", 7), ("wlan0", 4)]);
+    }
+
+    #[test]
+    fn interrupted_dump_retries_and_accepts_an_empty_snapshot() {
+        let mut dumps = [None, Some(Vec::new())].into_iter();
+
+        let records =
+            collect_link_records(|| Ok(dumps.next().expect("expected two dumps"))).unwrap();
+
+        assert!(records.is_empty());
+        assert_eq!(dumps.len(), 0);
+    }
+
+    #[test]
+    fn two_interrupted_dumps_return_an_error() {
+        let mut attempts = 0;
+        let error = collect_link_records(|| {
+            attempts += 1;
+            Ok(None)
+        })
+        .unwrap_err();
+
+        assert_eq!(attempts, 2);
+        assert_eq!(
+            error.to_string(),
+            "routing netlink link dump interrupted twice"
+        );
+    }
+
+    #[test]
+    fn dump_error_is_returned_without_retry() {
+        let mut attempts = 0;
+        let error = collect_link_records(|| {
+            attempts += 1;
+            bail!("failed to receive link dump")
+        })
+        .unwrap_err();
+
+        assert_eq!(attempts, 1);
+        assert_eq!(error.to_string(), "failed to receive link dump");
     }
 }
