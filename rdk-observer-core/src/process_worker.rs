@@ -152,7 +152,7 @@ pub struct ProcessWorker {
 
 impl ProcessWorker {
     ////////////////////////////////////////////////////////////////////////////////
-    /// Runs until cancelled, registry is expected to be empty on start
+    /// Runs until canceled, registry is expected to be empty on start
     #[instrument(skip_all, "proc_worker")]
     pub async fn run(context: RuntimeContext, registry: ProcessRegistryWriter) {
         let mut refresh_interval = tokio::time::interval(PID_REFETCH_INTERVAL_FALLBACK);
@@ -161,11 +161,12 @@ impl ProcessWorker {
         let mut unverified_interval = tokio::time::interval(UNVERIFIED_PROCESS_TIMEOUT);
         unverified_interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
+        let discovery = (context.platform.process_discovery)();
         let mut this = Self {
             context,
             processes: Default::default(),
             unverified_processes: Default::default(),
-            discovery: Default::default(),
+            discovery,
             refresh_interval,
             scans: Default::default(),
             scan_requested: false,
@@ -197,8 +198,9 @@ impl ProcessWorker {
             }
 
             if this.scan_requested && this.scans.is_empty() {
+                let ctx = this.context.clone();
                 this.scan_requested = false;
-                this.scans.spawn_blocking(scan_processes);
+                this.scans.spawn_blocking(move || scan_processes(&ctx));
             }
         }
     }
@@ -206,7 +208,7 @@ impl ProcessWorker {
     ////////////////////////////////////////////////////////////////////////////////
     async fn handle_discovery_connected_changed(&mut self, result: Result<(), RecvError>) {
         if result.is_err() {
-            self.discovery = NetlinkProcessDiscovery::default();
+            self.discovery = (self.context.platform.process_discovery)();
             return warn!("process discovery restarted");
         }
 
@@ -223,7 +225,7 @@ impl ProcessWorker {
     ////////////////////////////////////////////////////////////////////////////////
     async fn handle_discovery_event(&mut self, event: Option<NetlinkProcessEvent>) {
         let Some(event) = event else {
-            self.discovery = NetlinkProcessDiscovery::default();
+            self.discovery = (self.context.platform.process_discovery)();
             return warn!("process discovery restarted");
         };
 
@@ -477,13 +479,15 @@ impl ProcessWorker {
         // main thread exit event and app still runs, it will be removed on the next full scan.
         // this is a compromise with missing error code (when /proc reaped before exit event).
 
+        let proc_root = self.context.platform.proc_root.join(pid.0.to_string());
         let task = tokio::task::spawn_blocking(move || {
             // `None` marks a process that disappeared or completed
-            let (process, stat) = match Process::new(pid.0).and_then(|e| e.stat().map(|s| (e, s))) {
-                Ok(e) => e,
-                Err(ProcError::NotFound(_)) => return Ok(None),
-                Err(e) => return Err(anyhow::Error::from(e)),
-            };
+            let (process, stat) =
+                match Process::new_with_root(proc_root).and_then(|e| e.stat().map(|s| (e, s))) {
+                    Ok(e) => e,
+                    Err(ProcError::NotFound(_)) => return Ok(None),
+                    Err(e) => return Err(anyhow::Error::from(e)),
+                };
 
             let info = parse_process_info_from_stat_if_alive(pid, stat);
             Ok(info.map(|e| VerifiedProcessInfo {
@@ -586,11 +590,12 @@ impl ProcessWorker {
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads info about every running process
 /// `None` marks a process whose info could not be read, which is not a proof of exit
-fn scan_processes() -> ScanResult {
+fn scan_processes(context: &RuntimeContext) -> ScanResult {
     let mut scanned = HashMap::new();
-    for process in procfs::process::all_processes()? {
+    for process in procfs::process::all_processes_with_root(&context.platform.proc_root)? {
         let process = match process {
             Ok(e) => e,
             Err(ProcError::NotFound(_)) => continue,
@@ -614,6 +619,7 @@ fn scan_processes() -> ScanResult {
     Ok(scanned)
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads all process threads
 /// empty set marks a thread list that could not be fully read, which is not a proof of thread exit
 fn read_process_threads(process: &Process) -> HashSet<ThreadId> {
@@ -635,6 +641,7 @@ fn read_process_threads(process: &Process) -> HashSet<ThreadId> {
     threads
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Builds process info from its thread group main thread stat
 /// `None` marks a thread group where every thread has exited
 fn parse_process_info_from_stat_if_alive(pid: ProcessId, stat: Stat) -> Option<ProcessInfo> {

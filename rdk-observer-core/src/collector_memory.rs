@@ -13,29 +13,35 @@
 //! process readings will be correlated by timestamp and need not sum exactly.
 
 use crate::output_model::{MemoryRecord, SystemMemoryRecord};
+use crate::runtime::RuntimeContext;
 use anyhow::Context;
 use procfs::process::Process;
-use procfs::{Current, Meminfo};
+use procfs::{FromRead, Meminfo};
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads total and available system memory from `/proc/meminfo`.
 ///
 /// Values are returned in bytes.
-pub fn read_system_memory() -> anyhow::Result<SystemMemoryRecord> {
-    let meminfo = Meminfo::current().context("failed to read /proc/meminfo")?;
+pub fn read_system_memory(context: &RuntimeContext) -> anyhow::Result<SystemMemoryRecord> {
+    let mem_info_path = context.platform.proc_root.join("meminfo");
+    let mem_info = Meminfo::from_file(&mem_info_path)
+        .with_context(|| format!("failed to read {mem_info_path:?}"))?;
 
     Ok(SystemMemoryRecord {
-        total_bytes: Some(meminfo.mem_total),
-        available_bytes: meminfo.mem_available,
+        total_bytes: Some(mem_info.mem_total),
+        available_bytes: mem_info.mem_available,
     })
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads virtual, resident, and proportional memory for a process or thread.
 ///
 /// Values come from `/proc/<pid>/status` and `/proc/<pid>/smaps_rollup` and are
 /// returned in bytes. If `smaps_rollup` is unavailable, proportional memory is
 /// not returned.
-pub fn read_process_memory(pid: i32) -> anyhow::Result<MemoryRecord> {
-    let process = Process::new(pid).with_context(|| format!("failed to open process {pid}"))?;
+pub fn read_process_memory(context: &RuntimeContext, pid: i32) -> anyhow::Result<MemoryRecord> {
+    let process = Process::new_with_root(context.platform.proc_root.join(pid.to_string()))
+        .with_context(|| format!("failed to open process {pid}"))?;
 
     let status = process
         .status()

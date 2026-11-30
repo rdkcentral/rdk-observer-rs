@@ -126,7 +126,7 @@ pub struct SystemStorageCounters {
 }
 
 /// System-wide pressure stall information from `/proc/pressure`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct SystemPressureRecord {
     /// CPU pressure, when `/proc/pressure/cpu` is available.
     pub cpu: Option<PressureResourceRecord>,

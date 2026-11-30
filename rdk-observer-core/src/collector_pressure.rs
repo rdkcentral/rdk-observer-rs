@@ -10,34 +10,41 @@
 //! Readings will retain timestamps, identities, values, and units for processing
 //! and encoding by `output_worker`.
 
-use procfs::{CpuPressure, Current, IoPressure, MemoryPressure};
+use procfs::{CpuPressure, FromRead, IoPressure, MemoryPressure};
 
 use crate::output_model::{PressureResourceRecord, PressureStallRecord, SystemPressureRecord};
+use crate::runtime::RuntimeContext;
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads system CPU, memory, and I/O pressure from `/proc/pressure`.
 ///
 /// A resource is unavailable when its PSI file cannot be read.
-pub fn read_system_pressure() -> anyhow::Result<SystemPressureRecord> {
-    let cpu = match CpuPressure::current() {
+pub fn read_system_pressure(context: &RuntimeContext) -> anyhow::Result<SystemPressureRecord> {
+    let pressure_dir = context.platform.proc_root.join("pressure");
+
+    let cpu_path = pressure_dir.join("cpu");
+    let cpu = match CpuPressure::from_file(&cpu_path) {
         Ok(pressure) => Some(pressure_resource_record(pressure.some, pressure.full)),
-        Err(error) => {
-            tracing::warn!(error = ?error, "failed to read /proc/pressure/cpu");
+        Err(e) => {
+            tracing::warn!(?e, "failed to read {cpu_path:?}");
             None
         }
     };
 
-    let memory = match MemoryPressure::current() {
+    let memory_path = pressure_dir.join("memory");
+    let memory = match MemoryPressure::from_file(&memory_path) {
         Ok(pressure) => Some(pressure_resource_record(pressure.some, pressure.full)),
-        Err(error) => {
-            tracing::warn!(error = ?error, "failed to read /proc/pressure/memory");
+        Err(e) => {
+            tracing::warn!(?e, "failed to read {memory_path:?}");
             None
         }
     };
 
-    let io = match IoPressure::current() {
+    let io_path = pressure_dir.join("io");
+    let io = match IoPressure::from_file(&io_path) {
         Ok(pressure) => Some(pressure_resource_record(pressure.some, pressure.full)),
-        Err(error) => {
-            tracing::warn!(error = ?error, "failed to read /proc/pressure/io");
+        Err(e) => {
+            tracing::warn!(?e, "failed to read {io_path:?}");
             None
         }
     };

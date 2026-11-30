@@ -19,20 +19,25 @@
 use crate::output_model::{
     BlockDeviceIdentity, StorageCounters, StorageRecord, SystemStorageCounters, SystemStorageRecord,
 };
+use crate::runtime::RuntimeContext;
 use anyhow::Context;
 use procfs::process::Process;
-use procfs::{DiskStat, diskstats};
+use procfs::{DiskStat, DiskStats, FromRead};
+use std::path::Path;
 use tracing::warn;
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads storage I/O counters for block devices from `/proc/diskstats`.
 ///
 /// Partition devices are skipped using sysfs. Rates are not calculated here.
-pub fn read_system_io() -> anyhow::Result<Vec<SystemStorageRecord>> {
-    let disk_stats = diskstats().context("failed to read /proc/diskstats")?;
-    let mut records = Vec::new();
+pub fn read_system_io(context: &RuntimeContext) -> anyhow::Result<Vec<SystemStorageRecord>> {
+    let disk_stats_path = context.platform.proc_root.join("diskstats");
+    let DiskStats(disk_stats) = DiskStats::from_file(&disk_stats_path)
+        .with_context(|| format!("failed to read {disk_stats_path:?}"))?;
 
+    let mut records = Vec::new();
     for disk_stat in disk_stats {
-        if !is_disk_valid_non_partition(&disk_stat) {
+        if !is_disk_valid_non_partition(&context.platform.sys_root, &disk_stat) {
             continue;
         }
 
@@ -54,11 +59,14 @@ pub fn read_system_io() -> anyhow::Result<Vec<SystemStorageRecord>> {
     Ok(records)
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads process-wide storage I/O counters from `/proc/<pid>/io`.
 ///
 /// Rates are not calculated here.
-pub fn read_process_io(pid: i32) -> anyhow::Result<StorageRecord> {
-    let process = Process::new(pid).with_context(|| format!("failed to open process {pid}"))?;
+pub fn read_process_io(context: &RuntimeContext, pid: i32) -> anyhow::Result<StorageRecord> {
+    let process_path = context.platform.proc_root.join(pid.to_string());
+    let process = Process::new_with_root(process_path)
+        .with_context(|| format!("failed to open process {pid}"))?;
 
     let io = process
         .io()
@@ -75,9 +83,13 @@ pub fn read_process_io(pid: i32) -> anyhow::Result<StorageRecord> {
     })
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Checks if disk represented by [DiskStat] is valid and not a partition
-fn is_disk_valid_non_partition(disk_stat: &DiskStat) -> bool {
-    let block_path = format!("/sys/dev/block/{}:{}", disk_stat.major, disk_stat.minor);
+fn is_disk_valid_non_partition(sys_root: &Path, disk_stat: &DiskStat) -> bool {
+    let block_path = sys_root
+        .join("dev/block")
+        .join(format!("{}:{}", disk_stat.major, disk_stat.minor));
+
     match std::fs::exists(&block_path) {
         Ok(block_exists) => {
             if !block_exists {
@@ -85,16 +97,16 @@ fn is_disk_valid_non_partition(disk_stat: &DiskStat) -> bool {
             }
         }
         Err(e) => {
-            warn!("failed to check block {block_path}: {e}");
+            warn!("failed to check block {block_path:?}: {e}");
             return false;
         }
     }
 
-    let partition_path = format!("{block_path}/partition");
+    let partition_path = block_path.join("partition");
     match std::fs::exists(&partition_path) {
         Ok(partition_exists) => !partition_exists,
         Err(e) => {
-            warn!("failed to check partition {partition_path}: {e}");
+            warn!("failed to check partition {partition_path:?}: {e}",);
             false
         }
     }

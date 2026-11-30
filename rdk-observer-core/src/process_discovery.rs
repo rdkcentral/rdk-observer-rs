@@ -93,6 +93,23 @@ pub struct NetlinkProcessDiscovery {
     join_set: JoinSet<()>,
 }
 
+impl NetlinkProcessDiscovery {
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Discovery without netlink, fed by the senders of the given channel ends
+    pub fn external(
+        connected: tokio::sync::watch::Receiver<bool>,
+        refresh: Arc<Notify>,
+        events: tokio::sync::mpsc::Receiver<NetlinkProcessEvent>,
+    ) -> Self {
+        Self {
+            connected,
+            refresh,
+            events,
+            join_set: Default::default(),
+        }
+    }
+}
+
 impl Default for NetlinkProcessDiscovery {
     ////////////////////////////////////////////////////////////////////////////////
     fn default() -> Self {

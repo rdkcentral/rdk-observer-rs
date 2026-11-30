@@ -12,17 +12,22 @@
 //! timestamps, counters, and units for preparation and encoding by `output_worker`.
 
 use crate::output_model::{InterfaceCounters, SystemNetworkRecord};
+use crate::runtime::RuntimeContext;
 use anyhow::Context;
-use procfs::net::dev_status;
+use procfs::FromRead;
+use procfs::net::InterfaceDeviceStatus;
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads network traffic counters per interface from `/proc/net/dev`.
 ///
 /// Loopback interface (`lo`) is excluded.
 /// Counters are cumulative raw values; rates are calculated over consecutive samples.
-pub fn read_system_network() -> anyhow::Result<Vec<SystemNetworkRecord>> {
-    let statuses = dev_status().context("Failed to read network stats from procfs")?;
-    let mut records = Vec::new();
+pub fn read_system_network(context: &RuntimeContext) -> anyhow::Result<Vec<SystemNetworkRecord>> {
+    let status_path = context.platform.proc_root.join("net/dev");
+    let InterfaceDeviceStatus(statuses) = InterfaceDeviceStatus::from_file(&status_path)
+        .with_context(|| format!("failed to read {status_path:?}"))?;
 
+    let mut records = Vec::new();
     for (interface_name, status) in statuses {
         if interface_name == "lo" {
             continue;

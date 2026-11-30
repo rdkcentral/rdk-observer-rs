@@ -17,16 +17,20 @@
 
 use anyhow::{Context, anyhow};
 use procfs::process::Process;
-use procfs::{CurrentSI, KernelStats, ticks_per_second};
+use procfs::{FromReadSI, KernelStats, ticks_per_second};
 
 use crate::output_model::{CpuCounters, CpuRecord, SystemCpuCounters, SystemCpuRecord};
+use crate::runtime::RuntimeContext;
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads aggregate CPU counters for the system from `/proc/stat`.
 ///
 /// Counters are returned in clock ticks.
 /// Utilization is not calculated here.
-pub fn read_system_cpu() -> anyhow::Result<SystemCpuRecord> {
-    let kernel_stats = KernelStats::current().context("failed to read /proc/stat")?;
+pub fn read_system_cpu(context: &RuntimeContext) -> anyhow::Result<SystemCpuRecord> {
+    let kernel_stats_path = context.platform.proc_root.join("stat");
+    let kernel_stats = KernelStats::from_file(&kernel_stats_path, procfs::current_system_info())
+        .with_context(|| format!("failed to read {kernel_stats_path:?}"))?;
 
     Ok(SystemCpuRecord {
         clock_ticks_per_second: ticks_per_second(),
@@ -46,21 +50,28 @@ pub fn read_system_cpu() -> anyhow::Result<SystemCpuRecord> {
     })
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads CPU counters for a process or thread from `/proc/<pid>/stat`.
 ///
 /// Checks `expected_starttime` to reject a reused PID or TID. Counters are
 /// returned in clock ticks.
 /// Utilization is not calculated here.
-pub fn read_process_cpu(pid: i32, expected_starttime: u64) -> anyhow::Result<CpuRecord> {
-    let process = Process::new(pid).with_context(|| format!("failed to open process {pid}"))?;
+pub fn read_process_cpu(
+    context: &RuntimeContext,
+    pid: i32,
+    expected_start_time: u64,
+) -> anyhow::Result<CpuRecord> {
+    let process_path = context.platform.proc_root.join(pid.to_string());
+    let process = Process::new_with_root(process_path)
+        .with_context(|| format!("failed to open process {pid}"))?;
 
     let stat = process
         .stat()
         .with_context(|| format!("failed to read /proc/{pid}/stat"))?;
 
-    if stat.starttime != expected_starttime {
+    if stat.starttime != expected_start_time {
         return Err(anyhow!(
-            "starttime mismatch for PID {pid}: expected {expected_starttime}, found {}",
+            "start time mismatch for PID {pid}: expected {expected_start_time}, found {}",
             stat.starttime
         ));
     }
