@@ -65,7 +65,7 @@ const UNVERIFIED_PROCESS_TIMEOUT: Duration = Duration::from_secs(10);
 /// when /proc info could not be read (usually short-lived)
 const UNVERIFIED_PROCESS_COMMAND: &str = "(unverified)";
 
-/// Identities read by a reconciliation scan, see [scan_processes]
+/// Identities read by a reconciliation scan, see [read_process_list]
 type ScanResult = anyhow::Result<HashMap<ProcessId, Option<VerifiedProcessInfo>>>;
 
 /// Typed Process ID
@@ -112,11 +112,12 @@ pub struct ProcessInfo {
     pub exit_result: Option<Result<u32, u32>>,
 }
 
-#[derive(Debug, Clone)]
-struct VerifiedProcessInfo {
-    info: ProcessInfo,
+/// Process identity with its threads, as read from the platform
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct VerifiedProcessInfo {
+    pub info: ProcessInfo,
     /// all process threads, empty set means data is not available
-    threads: HashSet<ThreadId>,
+    pub threads: HashSet<ThreadId>,
 }
 
 #[derive(Debug)]
@@ -152,7 +153,7 @@ pub struct ProcessWorker {
 
 impl ProcessWorker {
     ////////////////////////////////////////////////////////////////////////////////
-    /// Runs until cancelled, registry is expected to be empty on start
+    /// Runs until canceled, registry is expected to be empty on start
     #[instrument(skip_all, "proc_worker")]
     pub async fn run(context: RuntimeContext, registry: ProcessRegistryWriter) {
         let mut refresh_interval = tokio::time::interval(PID_REFETCH_INTERVAL_FALLBACK);
@@ -161,11 +162,12 @@ impl ProcessWorker {
         let mut unverified_interval = tokio::time::interval(UNVERIFIED_PROCESS_TIMEOUT);
         unverified_interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
+        let discovery = context.platform.process_discovery();
         let mut this = Self {
             context,
             processes: Default::default(),
             unverified_processes: Default::default(),
-            discovery: Default::default(),
+            discovery,
             refresh_interval,
             scans: Default::default(),
             scan_requested: false,
@@ -197,8 +199,10 @@ impl ProcessWorker {
             }
 
             if this.scan_requested && this.scans.is_empty() {
+                let ctx = this.context.clone();
                 this.scan_requested = false;
-                this.scans.spawn_blocking(scan_processes);
+                this.scans
+                    .spawn_blocking(move || ctx.platform.read_process_list());
             }
         }
     }
@@ -206,7 +210,7 @@ impl ProcessWorker {
     ////////////////////////////////////////////////////////////////////////////////
     async fn handle_discovery_connected_changed(&mut self, result: Result<(), RecvError>) {
         if result.is_err() {
-            self.discovery = NetlinkProcessDiscovery::default();
+            self.discovery = self.context.platform.process_discovery();
             return warn!("process discovery restarted");
         }
 
@@ -223,7 +227,7 @@ impl ProcessWorker {
     ////////////////////////////////////////////////////////////////////////////////
     async fn handle_discovery_event(&mut self, event: Option<NetlinkProcessEvent>) {
         let Some(event) = event else {
-            self.discovery = NetlinkProcessDiscovery::default();
+            self.discovery = self.context.platform.process_discovery();
             return warn!("process discovery restarted");
         };
 
@@ -477,20 +481,8 @@ impl ProcessWorker {
         // main thread exit event and app still runs, it will be removed on the next full scan.
         // this is a compromise with missing error code (when /proc reaped before exit event).
 
-        let task = tokio::task::spawn_blocking(move || {
-            // `None` marks a process that disappeared or completed
-            let (process, stat) = match Process::new(pid.0).and_then(|e| e.stat().map(|s| (e, s))) {
-                Ok(e) => e,
-                Err(ProcError::NotFound(_)) => return Ok(None),
-                Err(e) => return Err(anyhow::Error::from(e)),
-            };
-
-            let info = parse_process_info_from_stat_if_alive(pid, stat);
-            Ok(info.map(|e| VerifiedProcessInfo {
-                info: e,
-                threads: read_process_threads(&process),
-            }))
-        });
+        let ctx = self.context.clone();
+        let task = tokio::task::spawn_blocking(move || ctx.platform.read_process(pid));
 
         let result = match task.await {
             Ok(e) => e,
@@ -586,9 +578,31 @@ impl ProcessWorker {
     }
 }
 
-/// Reads info about every running process
-/// `None` marks a process whose info could not be read, which is not a proof of exit
-fn scan_processes() -> ScanResult {
+////////////////////////////////////////////////////////////////////////////////
+/// Reads a single process snapshot from `/proc/<pid>`
+///
+/// `Ok(None)` marks a process that disappeared or whose every thread has exited,
+/// `Err` marks a process that could not be read, which is not a proof of exit
+pub fn read_process(pid: ProcessId) -> anyhow::Result<Option<VerifiedProcessInfo>> {
+    let (process, stat) = match Process::new(pid.0).and_then(|e| e.stat().map(|s| (e, s))) {
+        Ok(e) => e,
+        Err(ProcError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+
+    let info = parse_process_info_from_stat_if_alive(pid, stat);
+    Ok(info.map(|info| VerifiedProcessInfo {
+        info,
+        threads: read_process_threads(&process),
+    }))
+}
+
+////////////////////////////////////////////////////////////////////////////////
+/// Reads snapshots of every running process
+///
+/// A missing PID marks a process that is not running, `None` marks a process
+/// whose info could not be read, which is not a proof of exit
+pub fn read_process_list() -> ScanResult {
     let mut scanned = HashMap::new();
     for process in procfs::process::all_processes()? {
         let process = match process {
@@ -614,6 +628,7 @@ fn scan_processes() -> ScanResult {
     Ok(scanned)
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Reads all process threads
 /// empty set marks a thread list that could not be fully read, which is not a proof of thread exit
 fn read_process_threads(process: &Process) -> HashSet<ThreadId> {
@@ -635,6 +650,7 @@ fn read_process_threads(process: &Process) -> HashSet<ThreadId> {
     threads
 }
 
+////////////////////////////////////////////////////////////////////////////////
 /// Builds process info from its thread group main thread stat
 /// `None` marks a thread group where every thread has exited
 fn parse_process_info_from_stat_if_alive(pid: ProcessId, stat: Stat) -> Option<ProcessInfo> {

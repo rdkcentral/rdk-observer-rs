@@ -31,11 +31,6 @@
 //! failures will be reported to the coordinator or runtime; policies remain
 //! to be defined.
 
-use crate::collector_cpu::{read_process_cpu, read_system_cpu};
-use crate::collector_io::{read_process_io, read_system_io};
-use crate::collector_memory::{read_process_memory, read_system_memory};
-use crate::collector_network::read_system_network;
-use crate::collector_pressure::read_system_pressure;
 use crate::output_model::{
     BlockDeviceIdentity, CpuCounters, CpuUtilization, InterfaceCounters, IoRates, NetworkRates,
     ObservationRecord, ProcessIdentity, ResourceRecord, StorageCounters, SystemCpuCounters,
@@ -235,7 +230,9 @@ impl SystemWorker {
     async fn collect_io(&mut self) -> anyhow::Result<()> {
         trace!("collecting io");
 
-        let mut records = spawn_blocking(read_system_io).await??;
+        let context = self.context.clone();
+        let mut records = spawn_blocking(move || context.platform.read_system_io()).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
@@ -300,7 +297,9 @@ impl SystemWorker {
     async fn collect_cpu(&mut self) -> anyhow::Result<()> {
         trace!("collecting cpu");
 
-        let mut record = spawn_blocking(read_system_cpu).await??;
+        let context = self.context.clone();
+        let mut record = spawn_blocking(move || context.platform.read_system_cpu()).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
@@ -350,7 +349,9 @@ impl SystemWorker {
     async fn collect_memory(&mut self) -> anyhow::Result<()> {
         trace!("collecting memory");
 
-        let record = spawn_blocking(read_system_memory).await??;
+        let context = self.context.clone();
+        let record = spawn_blocking(move || context.platform.read_system_memory()).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
@@ -369,7 +370,9 @@ impl SystemWorker {
     async fn collect_pressure(&mut self) -> anyhow::Result<()> {
         trace!("collecting pressure");
 
-        let record = spawn_blocking(read_system_pressure).await??;
+        let context = self.context.clone();
+        let record = spawn_blocking(move || context.platform.read_system_pressure()).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
@@ -388,7 +391,9 @@ impl SystemWorker {
     async fn collect_network(&mut self) -> anyhow::Result<()> {
         trace!("collecting network");
 
-        let mut records = spawn_blocking(read_system_network).await??;
+        let context = self.context.clone();
+        let mut records = spawn_blocking(move || context.platform.read_system_network()).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
@@ -559,8 +564,10 @@ impl PerPidWorker {
     async fn collect_io(&mut self) -> anyhow::Result<()> {
         trace!("collecting io");
 
+        let ctx = self.context.clone();
         let pid = self.process.pid.0;
-        let mut record = spawn_blocking(move || read_process_io(pid)).await??;
+        let mut record = spawn_blocking(move || ctx.platform.read_process_io(pid)).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
@@ -608,9 +615,12 @@ impl PerPidWorker {
     async fn collect_cpu(&mut self) -> anyhow::Result<()> {
         trace!("collecting cpu");
 
+        let ctx = self.context.clone();
         let pid = self.process.pid.0;
         let start_time = self.process.start_time;
-        let mut record = spawn_blocking(move || read_process_cpu(pid, start_time)).await??;
+        let mut record =
+            spawn_blocking(move || ctx.platform.read_process_cpu(pid, start_time)).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
@@ -648,8 +658,10 @@ impl PerPidWorker {
     async fn collect_memory(&mut self) -> anyhow::Result<()> {
         trace!("collecting memory");
 
+        let ctx = self.context.clone();
         let pid = self.process.pid.0;
-        let record = spawn_blocking(move || read_process_memory(pid)).await??;
+        let record = spawn_blocking(move || ctx.platform.read_process_memory(pid)).await??;
+
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
