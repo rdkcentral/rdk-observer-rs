@@ -11,7 +11,7 @@
 //! Process-level network accounting remains deferred. Readings preserve
 //! timestamps, counters, and units for preparation and encoding by `output_worker`.
 
-use crate::output_model::{InterfaceCounters, SystemNetworkRecord};
+use crate::output_model::{InterfaceCounters, SystemNetworkInterfaceIdentity, SystemNetworkRecord};
 use anyhow::{Context, bail, ensure};
 use neli::consts::nl::{NlmF, Nlmsg};
 use neli::consts::rtnl::{Ifla, RtAddrFamily, Rtm};
@@ -39,7 +39,7 @@ fn collect_link_records(
     // A link change can interrupt a multipart dump. Retry with a fresh socket.
     for _ in 0..2 {
         if let Some(mut records) = read_dump()? {
-            records.sort_by(|a, b| a.name.cmp(&b.name));
+            records.sort_by(|a, b| a.interface_identity.name.cmp(&b.interface_identity.name));
             return Ok(records);
         }
     }
@@ -113,9 +113,11 @@ fn link_record(
         .with_context(|| format!("missing 64-bit network statistics for {name}"))?;
     let counters = link_counters(stats.rta_payload().as_ref())?;
     Ok(Some(SystemNetworkRecord {
-        name,
-        interface_index,
-        network_namespace_inode,
+        interface_identity: SystemNetworkInterfaceIdentity {
+            network_namespace_inode,
+            interface_index,
+            name,
+        },
         counters,
         rates: None,
     }))
@@ -198,9 +200,14 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        assert_eq!(record.name, "eth0");
-        assert_eq!(record.interface_index, 7);
-        assert_eq!(record.network_namespace_inode, 99);
+        assert_eq!(
+            record.interface_identity,
+            SystemNetworkInterfaceIdentity {
+                network_namespace_inode: 99,
+                interface_index: 7,
+                name: "eth0".into(),
+            }
+        );
         assert_eq!(
             record.counters,
             InterfaceCounters {
@@ -239,7 +246,12 @@ mod tests {
             collect_link_records(|| Ok(Some(dump.take().expect("expected one dump")))).unwrap();
         let identities: Vec<_> = records
             .iter()
-            .map(|record| (record.name.as_str(), record.interface_index))
+            .map(|record| {
+                (
+                    record.interface_identity.name.as_str(),
+                    record.interface_identity.interface_index,
+                )
+            })
             .collect();
         assert_eq!(identities, [("eth0", 7), ("wlan0", 4)]);
     }

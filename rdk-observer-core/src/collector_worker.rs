@@ -34,11 +34,12 @@
 use crate::collector_cpu::{read_process_cpu, read_system_cpu};
 use crate::collector_io::{read_process_io, read_system_io};
 use crate::collector_memory::{read_process_memory, read_system_memory};
+use crate::collector_network::read_system_network;
 use crate::collector_pressure::read_system_pressure;
 use crate::output_model::{
-    BlockDeviceIdentity, CpuCounters, CpuUtilization, IoRates, ObservationRecord, ProcessIdentity,
-    ResourceRecord, StorageCounters, SystemCpuCounters, SystemRecord, SystemResourceRecord,
-    SystemStorageCounters,
+    BlockDeviceIdentity, CpuCounters, CpuUtilization, InterfaceCounters, IoRates, NetworkRates,
+    ObservationRecord, ProcessIdentity, ResourceRecord, StorageCounters, SystemCpuCounters,
+    SystemNetworkInterfaceIdentity, SystemRecord, SystemResourceRecord, SystemStorageCounters,
 };
 use crate::process_registry::{ProcessKey, ProcessRegistryEvent, RegisteredProcess};
 use crate::process_worker::ProcessId;
@@ -182,6 +183,10 @@ struct SystemWorker {
         Duration,
         HashMap<BlockDeviceIdentity, SystemStorageCounters>,
     )>,
+    last_network_records: Option<(
+        Duration,
+        HashMap<SystemNetworkInterfaceIdentity, InterfaceCounters>,
+    )>,
 }
 
 impl SystemWorker {
@@ -198,6 +203,7 @@ impl SystemWorker {
             events_tx,
             last_cpu_record: None,
             last_io_records: None,
+            last_network_records: None,
         };
 
         loop {
@@ -218,6 +224,9 @@ impl SystemWorker {
             }
             if let Err(e) = this.collect_pressure().await {
                 error!("pressure collector failed: {e}");
+            }
+            if let Err(e) = this.collect_network().await {
+                error!("network collector failed: {e}");
             }
         }
     }
@@ -368,6 +377,62 @@ impl SystemWorker {
             timestamp_unix_ns: ts_unix_epoch.as_nanos() as u64,
             timestamp_monotonic_ns: ts_monotonic.as_nanos() as u64,
             resource: SystemResourceRecord::Pressure(record),
+        };
+        self.context.system_registry.update(&record);
+        self.events_tx.send(CollectorEvent::System(record)).await?;
+
+        Ok(())
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    async fn collect_network(&mut self) -> anyhow::Result<()> {
+        trace!("collecting network");
+
+        let mut records = spawn_blocking(read_system_network).await??;
+        let ts_monotonic = get_monotonic_time();
+        let ts_unix_epoch = get_unix_epoch_time();
+
+        fn to_bps(new: u64, old: u64, interval: Duration) -> Option<f64> {
+            if interval.is_zero() {
+                return None;
+            }
+            let diff = new.checked_sub(old)?;
+            Some(diff as f64 / interval.as_secs_f64())
+        }
+
+        for record in records.iter_mut() {
+            let Some((last_ts, last_records)) = self.last_network_records.as_ref() else {
+                continue;
+            };
+            let Some(last_record) = last_records.get(&record.interface_identity) else {
+                continue;
+            };
+
+            let interval = ts_monotonic.saturating_sub(*last_ts);
+            let rx_bps = to_bps(record.counters.rx_bytes, last_record.rx_bytes, interval);
+            let tx_bps = to_bps(record.counters.tx_bytes, last_record.tx_bytes, interval);
+
+            if rx_bps.is_some() || tx_bps.is_some() {
+                record.rates = Some(NetworkRates {
+                    interval_ns: interval.as_nanos() as u64,
+                    rx_bytes_per_second: rx_bps,
+                    tx_bytes_per_second: tx_bps,
+                });
+            }
+        }
+
+        self.last_network_records = Some((
+            ts_monotonic,
+            records
+                .iter()
+                .map(|record| (record.interface_identity.clone(), record.counters.clone()))
+                .collect(),
+        ));
+
+        let record = SystemRecord {
+            timestamp_unix_ns: ts_unix_epoch.as_nanos() as u64,
+            timestamp_monotonic_ns: ts_monotonic.as_nanos() as u64,
+            resource: SystemResourceRecord::Network(records),
         };
         self.context.system_registry.update(&record);
         self.events_tx.send(CollectorEvent::System(record)).await?;

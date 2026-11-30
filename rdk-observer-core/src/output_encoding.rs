@@ -93,9 +93,9 @@ fn system_storage_message(record: model::SystemStorageRecord) -> proto::SystemSt
 fn system_network_message(record: model::SystemNetworkRecord) -> proto::SystemNetworkRecord {
     proto::SystemNetworkRecord {
         interface_identity: Some(proto::SystemNetworkInterfaceIdentity {
-            network_namespace_inode: record.network_namespace_inode,
-            interface_index: record.interface_index,
-            name: record.name,
+            network_namespace_inode: record.interface_identity.network_namespace_inode,
+            interface_index: record.interface_identity.interface_index,
+            name: record.interface_identity.name,
         }),
         counters: Some(proto::SystemNetworkCounters {
             rx_bytes: Some(record.counters.rx_bytes),
@@ -353,9 +353,11 @@ mod tests {
 
         let Resource::Network(network) = round_trip(model::SystemResourceRecord::Network(vec![
             model::SystemNetworkRecord {
-                name: "eth0".into(),
-                interface_index: 7,
-                network_namespace_inode: 99,
+                interface_identity: model::SystemNetworkInterfaceIdentity {
+                    name: "eth0".into(),
+                    interface_index: 7,
+                    network_namespace_inode: 99,
+                },
                 counters: model::InterfaceCounters {
                     rx_bytes: 0,
                     tx_bytes: 12,
