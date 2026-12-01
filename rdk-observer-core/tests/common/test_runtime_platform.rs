@@ -1,0 +1,80 @@
+use crate::common::test_runtime::TestRuntimeShared;
+use rdk_observer_core::output_model::{
+    CpuRecord, MemoryRecord, StorageRecord, SystemCpuRecord, SystemMemoryRecord,
+    SystemNetworkRecord, SystemPressureRecord, SystemStorageRecord,
+};
+use rdk_observer_core::process_discovery::NetlinkProcessDiscovery;
+use rdk_observer_core::process_worker::{ProcessId, VerifiedProcessInfo};
+use rdk_observer_core::runtime_platform::RuntimePlatform;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+////////////////////////////////////////////////////////////////////////////////
+/// [RuntimePlatform] implementation for integration tests environment
+pub struct TestRuntimePlatform {
+    shared: Arc<TestRuntimeShared>,
+}
+
+impl TestRuntimePlatform {
+    ////////////////////////////////////////////////////////////////////////////////
+    pub fn new(shared: Arc<TestRuntimeShared>) -> Self {
+        Self { shared }
+    }
+}
+
+impl RuntimePlatform for TestRuntimePlatform {
+    ////////////////////////////////////////////////////////////////////////////////
+    fn process_discovery(&self) -> NetlinkProcessDiscovery {
+        self.shared.discovery.build()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_process(&self, pid: ProcessId) -> anyhow::Result<Option<VerifiedProcessInfo>> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_process_list(&self) -> anyhow::Result<HashMap<ProcessId, Option<VerifiedProcessInfo>>> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_system_cpu(&self) -> anyhow::Result<SystemCpuRecord> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_process_cpu(&self, pid: i32, expected_start_time: u64) -> anyhow::Result<CpuRecord> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_system_io(&self) -> anyhow::Result<Vec<SystemStorageRecord>> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_process_io(&self, pid: i32) -> anyhow::Result<StorageRecord> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_system_memory(&self) -> anyhow::Result<SystemMemoryRecord> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_process_memory(&self, pid: i32) -> anyhow::Result<MemoryRecord> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_system_network(&self) -> anyhow::Result<Vec<SystemNetworkRecord>> {
+        todo!()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn read_system_pressure(&self) -> anyhow::Result<SystemPressureRecord> {
+        todo!()
+    }
+}

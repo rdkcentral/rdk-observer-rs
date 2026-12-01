@@ -22,5 +22,8 @@ tracing.workspace = true
 indexmap.workspace = true
 prost.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [build-dependencies]
 prost-build.workspace = true
