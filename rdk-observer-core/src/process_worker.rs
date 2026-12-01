@@ -63,7 +63,7 @@ const UNVERIFIED_PROCESS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Process command name used for unverified processes
 /// when /proc info could not be read (usually short-lived)
-const UNVERIFIED_PROCESS_COMMAND: &str = "(unverified)";
+pub const UNVERIFIED_PROCESS_COMMAND: &str = "(unverified)";
 
 /// Identities read by a reconciliation scan, see [scan_processes]
 type ScanResult = anyhow::Result<HashMap<ProcessId, Option<VerifiedProcessInfo>>>;
