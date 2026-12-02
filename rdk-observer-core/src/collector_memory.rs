@@ -63,3 +63,46 @@ pub fn read_process_memory(pid: i32) -> anyhow::Result<MemoryRecord> {
 fn kibibytes_to_bytes(value: u64) -> u64 {
     value.saturating_mul(1024)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_system_memory_reads_valid_snapshot() {
+        let record = read_system_memory().unwrap();
+
+        let total_bytes = record.total_bytes.unwrap();
+        assert!(total_bytes > 0);
+        if let Some(available_bytes) = record.available_bytes {
+            assert!(available_bytes <= total_bytes);
+        }
+    }
+
+    #[test]
+    fn read_process_memory_reads_current_process() {
+        let pid = std::process::id() as i32;
+        let record = read_process_memory(pid).unwrap();
+
+        let virtual_bytes = record.virtual_bytes.unwrap();
+        let resident_bytes = record.resident_bytes.unwrap();
+        assert!(virtual_bytes > 0);
+        assert!(resident_bytes > 0);
+        if let Some(proportional_bytes) = record.proportional_bytes {
+            assert!(proportional_bytes > 0);
+        }
+    }
+
+    #[test]
+    fn read_process_memory_rejects_invalid_pid() {
+        let error = read_process_memory(-1).unwrap_err();
+
+        assert!(error.to_string().contains("failed to open process"));
+    }
+
+    #[test]
+    fn kibibytes_to_bytes_saturates_on_overflow() {
+        assert_eq!(kibibytes_to_bytes(1), 1024);
+        assert_eq!(kibibytes_to_bytes(u64::MAX), u64::MAX);
+    }
+}

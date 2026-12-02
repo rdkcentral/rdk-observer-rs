@@ -74,3 +74,53 @@ pub fn read_process_cpu(pid: i32, expected_starttime: u64) -> anyhow::Result<Cpu
         utilization: None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_system_cpu_reads_valid_system_snapshot() {
+        let record = read_system_cpu().unwrap();
+
+        assert!(record.clock_ticks_per_second > 0);
+        assert!(record.counters.user_ticks.is_some());
+        assert!(record.counters.nice_ticks.is_some());
+        assert!(record.counters.system_ticks.is_some());
+        assert!(record.counters.idle_ticks.is_some());
+        assert!(record.utilization.is_none());
+    }
+
+    #[test]
+    fn read_process_cpu_reads_current_process() {
+        let pid = std::process::id() as i32;
+        let before = Process::new(pid).unwrap().stat().unwrap();
+
+        let record = read_process_cpu(pid, before.starttime).unwrap();
+
+        assert_eq!(record.clock_ticks_per_second, ticks_per_second());
+        let user_ticks = record.counters.user_ticks.unwrap();
+        let system_ticks = record.counters.system_ticks.unwrap();
+        assert!(before.utime <= user_ticks);
+        assert!(before.stime <= system_ticks);
+        assert!(record.utilization.is_none());
+    }
+
+    #[test]
+    fn read_process_cpu_rejects_invalid_pid() {
+        let error = read_process_cpu(-1, 0).unwrap_err();
+
+        assert!(error.to_string().contains("failed to open process"));
+    }
+
+    #[test]
+    fn read_process_cpu_rejects_starttime_mismatch() {
+        let pid = std::process::id() as i32;
+        let stat = Process::new(pid).unwrap().stat().unwrap();
+
+        let error = read_process_cpu(pid, stat.starttime.wrapping_add(1)).unwrap_err();
+
+        assert!(error.to_string().contains("starttime mismatch"));
+        assert!(error.to_string().contains(&format!("PID {pid}")));
+    }
+}

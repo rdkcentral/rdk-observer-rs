@@ -99,3 +99,41 @@ fn is_disk_valid_non_partition(disk_stat: &DiskStat) -> bool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_system_io_reads_valid_device_records() {
+        let records = read_system_io().unwrap();
+
+        for record in records {
+            assert!(!record.device_identity.name.is_empty());
+            assert!(record.counters.read_operations.is_some());
+            assert!(record.counters.write_operations.is_some());
+            assert!(record.counters.read_sectors.is_some());
+            assert!(record.counters.write_sectors.is_some());
+            assert!(record.rates.is_none());
+        }
+    }
+
+    #[test]
+    fn read_process_io_reads_current_process() {
+        let pid = std::process::id() as i32;
+        let record = read_process_io(pid).unwrap();
+
+        assert!(record.counters.read_bytes.is_some());
+        assert!(record.counters.write_bytes.is_some());
+        assert!(record.counters.read_syscalls.is_some());
+        assert!(record.counters.write_syscalls.is_some());
+        assert!(record.rates.is_none());
+    }
+
+    #[test]
+    fn read_process_io_rejects_invalid_pid() {
+        let error = read_process_io(-1).unwrap_err();
+
+        assert!(error.to_string().contains("failed to open process"));
+    }
+}

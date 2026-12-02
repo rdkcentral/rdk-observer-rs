@@ -64,3 +64,37 @@ fn pressure_resource_record(
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_valid_stall_record(record: &PressureStallRecord) {
+        assert!(record.avg10_percent.is_finite());
+        assert!(record.avg10_percent >= 0.0);
+        assert!(record.avg60_percent.is_finite());
+        assert!(record.avg60_percent >= 0.0);
+        assert!(record.avg300_percent.is_finite());
+        assert!(record.avg300_percent >= 0.0);
+    }
+
+    fn assert_valid_resource_record(record: &PressureResourceRecord) {
+        assert_valid_stall_record(&record.some);
+        assert_valid_stall_record(&record.full);
+    }
+
+    #[test]
+    fn read_system_pressure_reads_available_resources() {
+        let record = read_system_pressure().unwrap();
+
+        if let Some(cpu) = record.cpu.as_ref() {
+            assert_valid_resource_record(cpu);
+        }
+        if let Some(memory) = record.memory.as_ref() {
+            assert_valid_resource_record(memory);
+        }
+        if let Some(io) = record.io.as_ref() {
+            assert_valid_resource_record(io);
+        }
+    }
+}
