@@ -427,7 +427,7 @@ fn network_row(record: &SystemNetworkRecord) -> Row<'_> {
         .as_ref()
         .and_then(|rates| rates.tx_bytes_per_second);
     Row::new([
-        Cell::from(record.name.as_str()),
+        Cell::from(record.interface_identity.name.as_str()),
         metric_cell(format_byte_rate(rx_rate)),
         metric_cell(format_byte_rate(tx_rate)),
         metric_cell(Some(format!(

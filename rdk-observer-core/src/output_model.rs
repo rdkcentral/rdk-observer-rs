@@ -36,7 +36,7 @@ pub enum SystemResourceRecord {
     Memory(SystemMemoryRecord),
     /// Storage I/O measurements for selected block devices; avoid counting disks and partitions twice.
     Storage(Vec<SystemStorageRecord>),
-    /// Network traffic measurements across monitored interfaces from `/proc/net/dev`.
+    /// Network traffic measurements across monitored interfaces.
     Network(Vec<SystemNetworkRecord>),
     /// System-wide CPU, memory, and I/O pressure stall information.
     Pressure(SystemPressureRecord),
@@ -340,16 +340,27 @@ pub struct ThreadRecord {
 // System network record
 // -----------------------------------------------------------------------------
 
-/// Network traffic counters from `/proc/net/dev` and optional rates for one interface.
+/// Network traffic counters and optional rates for one interface.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SystemNetworkRecord {
     /// Kernel network interface name, such as `eth0` or `wlan0`.
-    pub name: String,
+    pub interface_identity: SystemNetworkInterfaceIdentity,
     /// Cumulative byte, packet, drop, and error counters for this interface.
     pub counters: InterfaceCounters,
     /// Byte rates derived from two valid samples of the same interface.
     /// `None` means rates are unavailable, such as on the first sample or after an interface reset.
     pub rates: Option<NetworkRates>,
+}
+
+/// Identifies an interface within the observed host, boot, and network namespace.
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct SystemNetworkInterfaceIdentity {
+    /// Interface index within the observed network namespace.
+    pub interface_index: u32,
+    /// Inode identifying the observed network namespace.
+    pub network_namespace_inode: u64,
+    /// Kernel network interface name, such as `eth0` or `wlan0`.
+    pub name: String,
 }
 
 /// Cumulative byte, packet, drop, and error counters for a network interface.
