@@ -1,7 +1,7 @@
 //! Shared helpers for integration tests.
 //!
 //! - [test_runtime::TestRuntime]: the real runtime on a test-controlled platform
-//! - [test_system::TestSystem]: system-wide stats (`/proc/stat`, `/proc/meminfo`, ...)
+//! - [test_system::TestSystem]: in-memory system-wide CPU, memory, pressure, storage, and network records
 //! - [test_discovery::TestDiscovery]: lifecycle events, can stall or drop them
 //! - [test_process::TestProcess]: one process (`/proc/<pid>/` and its events)
 
