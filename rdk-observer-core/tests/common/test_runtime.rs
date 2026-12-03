@@ -29,7 +29,6 @@ pub struct TestRuntime {
     runtime: Option<Runtime>,
     join_set: JoinSet<()>,
     context: RuntimeContext,
-    sys_root: PathBuf,
     proc_root: PathBuf,
     next_pid: AtomicI32,
     next_start_time: AtomicU64,
@@ -53,13 +52,12 @@ impl TestRuntime {
             .expect("failed to create temp dir");
 
         let proc_root = root.path().join("proc");
-        let sys_root = root.path().join("sys");
 
         let mut config = RuntimeConfig::default();
         config_fn(&mut config);
 
         let shared = Arc::new(TestRuntimeShared {
-            system: TestSystem::new(sys_root.clone(), proc_root.clone()),
+            system: TestSystem::new(),
             discovery: TestDiscovery::new(),
         });
 
@@ -72,7 +70,6 @@ impl TestRuntime {
             runtime: Some(runtime),
             join_set: Default::default(),
             context,
-            sys_root,
             proc_root,
             next_pid: AtomicI32::new(FIRST_PID),
             next_start_time: AtomicU64::new(FIRST_START_TIME),

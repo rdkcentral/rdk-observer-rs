@@ -43,7 +43,7 @@ pub enum SystemResourceRecord {
 }
 
 /// Aggregate CPU counters from `/proc/stat` with optional derived utilization.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SystemCpuRecord {
     /// Number of clock ticks per second, used to convert CPU counters to seconds.
     pub clock_ticks_per_second: u64,

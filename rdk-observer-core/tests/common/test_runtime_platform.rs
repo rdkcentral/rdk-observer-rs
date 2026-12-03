@@ -40,7 +40,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_cpu(&self) -> anyhow::Result<SystemCpuRecord> {
-        todo!()
+        Ok(self.shared.system.read_cpu())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -50,7 +50,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_io(&self) -> anyhow::Result<Vec<SystemStorageRecord>> {
-        todo!()
+        Ok(self.shared.system.read_disks())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -60,7 +60,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_memory(&self) -> anyhow::Result<SystemMemoryRecord> {
-        todo!()
+        Ok(self.shared.system.read_memory())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -70,11 +70,11 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_network(&self) -> anyhow::Result<Vec<SystemNetworkRecord>> {
-        todo!()
+        Ok(self.shared.system.read_network())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_pressure(&self) -> anyhow::Result<SystemPressureRecord> {
-        todo!()
+        Ok(self.shared.system.read_pressure())
     }
 }

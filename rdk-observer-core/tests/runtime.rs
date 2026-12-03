@@ -4,7 +4,7 @@ use crate::common::wait_until;
 use common::test_runtime::TestRuntime;
 use rdk_observer_core::output_model::{
     BlockDeviceIdentity, CpuCounters, MemoryRecord, PressureResourceRecord, PressureStallRecord,
-    StorageCounters, SystemCpuCounters, SystemMemoryRecord, SystemPressureRecord,
+    StorageCounters, SystemCpuCounters, SystemCpuRecord, SystemMemoryRecord, SystemPressureRecord,
     SystemStorageCounters, SystemStorageRecord,
 };
 use rdk_observer_core::process_filter::ProcessFilter;
@@ -21,17 +21,20 @@ const FAST_COLLECTION_INTERVAL: Duration = Duration::from_millis(20);
 async fn system_registry_collects_every_resource() {
     let mut runtime = TestRuntime::default();
 
-    let cpu = SystemCpuCounters {
-        user_ticks: Some(100),
-        nice_ticks: Some(1),
-        system_ticks: Some(20),
-        idle_ticks: Some(1000),
-        iowait_ticks: Some(7),
-        irq_ticks: Some(2),
-        softirq_ticks: Some(3),
-        steal_ticks: Some(4),
-        guest_ticks: Some(5),
-        guest_nice_ticks: Some(6),
+    let cpu = SystemCpuRecord {
+        counters: SystemCpuCounters {
+            user_ticks: Some(100),
+            nice_ticks: Some(1),
+            system_ticks: Some(20),
+            idle_ticks: Some(1000),
+            iowait_ticks: Some(7),
+            irq_ticks: Some(2),
+            softirq_ticks: Some(3),
+            steal_ticks: Some(4),
+            guest_ticks: Some(5),
+            guest_nice_ticks: Some(6),
+        },
+        ..Default::default()
     };
     let memory = SystemMemoryRecord {
         total_bytes: Some(4 << 20),
@@ -50,11 +53,6 @@ async fn system_registry_collects_every_resource() {
             write_sectors: Some(40),
         },
         rates: None,
-    };
-    let partition = BlockDeviceIdentity {
-        major: 179,
-        minor: 1,
-        name: "mmcblk0p1".to_string(),
     };
     let stall = PressureStallRecord {
         avg10_percent: 2.5,
@@ -75,7 +73,7 @@ async fn system_registry_collects_every_resource() {
     let system = runtime.system();
     system.set_cpu(&cpu);
     system.set_memory(&memory);
-    system.set_disks(std::slice::from_ref(&disk), &[partition]);
+    system.set_disks(std::slice::from_ref(&disk));
     system.set_pressure(&pressure);
     runtime.start().await;
 
@@ -86,7 +84,7 @@ async fn system_registry_collects_every_resource() {
         snapshot
             .last_cpu_record
             .as_ref()
-            .filter(|(_, e)| e.counters == cpu)?;
+            .filter(|(_, e)| *e == cpu)?;
         snapshot
             .last_memory_record
             .as_ref()
@@ -103,7 +101,6 @@ async fn system_registry_collects_every_resource() {
     })
     .await;
 
-    // partitions are skipped, so the disk is not counted twice
     let (_, disks) = snapshot.last_io_records.unwrap();
     assert_eq!(disks.len(), 1);
     assert_eq!(disks[0].device_identity, disk.device_identity);
@@ -144,9 +141,12 @@ async fn system_cpu_utilization_is_derived_from_consecutive_samples() {
     let mut ticks = 0;
     let utilization = wait_until("system cpu utilization", || {
         ticks += 5;
-        runtime.system().set_cpu(&SystemCpuCounters {
-            user_ticks: Some(ticks),
-            idle_ticks: Some(ticks),
+        runtime.system().set_cpu(&SystemCpuRecord {
+            counters: SystemCpuCounters {
+                user_ticks: Some(ticks),
+                idle_ticks: Some(ticks),
+                ..Default::default()
+            },
             ..Default::default()
         });
         registry
