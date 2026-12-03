@@ -194,6 +194,18 @@ mod tests {
     }
 
     #[test]
+    fn read_system_network_returns_valid_records() {
+        let records = read_system_network().unwrap();
+
+        for record in records {
+            assert_ne!(record.interface_identity.name, "lo");
+            assert!(record.interface_identity.interface_index > 0);
+            assert!(record.interface_identity.network_namespace_inode > 0);
+            assert!(record.rates.is_none());
+        }
+    }
+
+    #[test]
     fn link_record_reads_identity_and_procfs_compatible_counters() {
         let stats = (1u64..=17).flat_map(u64::to_ne_bytes).collect();
         let record = link_record(&link("eth0", 7, Some(stats)), 99)
