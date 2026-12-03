@@ -48,6 +48,7 @@ use crate::collector_worker::{CollectorEvent, CollectorWorker};
 use crate::process_filter::ProcessFilter;
 use crate::process_registry::{ProcessRegistry, ProcessRegistryWriter};
 use crate::process_worker::ProcessWorker;
+use crate::runtime_platform::{DefaultRuntimePlatform, RuntimePlatform};
 use crate::system_registry::SystemRegistry;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -104,6 +105,7 @@ impl Deref for RuntimeContext {
 
 pub struct RuntimeContextShared {
     pub config: RuntimeConfig,
+    pub platform: Box<dyn RuntimePlatform>,
     pub process_registry: ProcessRegistry,
     pub system_registry: SystemRegistry,
 }
@@ -121,10 +123,17 @@ impl Runtime {
     ////////////////////////////////////////////////////////////////////////////////
     /// Create new runtime instance
     pub fn new(config: RuntimeConfig) -> Self {
+        Self::new_with_platform(config, DefaultRuntimePlatform)
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Create new runtime instance with provided components
+    pub fn new_with_platform(config: RuntimeConfig, platform: impl RuntimePlatform) -> Self {
         let (process_registry, process_registry_writer) = ProcessRegistry::new();
         let system_registry = SystemRegistry::new();
         let context = RuntimeContext(Arc::new(RuntimeContextShared {
             config,
+            platform: Box::new(platform),
             process_registry,
             system_registry,
         }));
