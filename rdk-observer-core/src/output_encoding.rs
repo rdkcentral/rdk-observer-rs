@@ -1,9 +1,10 @@
 //! Observation record encoding.
 //!
 //! [`proto`] contains the observation messages generated from the shared schema.
-//! [`encode_process`] and [`encode_system`] map observations to generated messages
-//! and serialize them using `prost`. They preserve identities, sampling timestamps,
-//! thread entries, and the distinction between unavailable measurements and zero.
+//! [`encode_process`], [`encode_forensic_process`], and [`encode_system`] map
+//! observations to generated messages and serialize them using `prost`. They
+//! preserve identities, sampling timestamps, thread entries, and the distinction
+//! between unavailable measurements and zero.
 //! The delivery protocol defines record framing and batching.
 
 use crate::output_model as model;
@@ -17,6 +18,34 @@ pub mod proto {
 /// Encodes one process observation as an unframed Protobuf message.
 pub fn encode_process(record: model::ObservationRecord) -> Vec<u8> {
     process_message(record).encode_to_vec()
+}
+
+/// Encodes one forensic observation in the Protobuf `ProcessRecord` format.
+pub fn encode_forensic_process(record: model::ForensicObservationRecord) -> Vec<u8> {
+    use model::ForensicResourceRecord;
+    use proto::process_record::Resource;
+
+    let resource = match record.resource {
+        ForensicResourceRecord::Cpu(cpu) => Resource::Cpu(forensic_cpu_message(cpu)),
+        ForensicResourceRecord::Memory(memory) => Resource::Memory(proto::MemoryRecord {
+            forensic: Some(forensic_memory_message(memory)),
+            ..Default::default()
+        }),
+        ForensicResourceRecord::Network(network) => {
+            Resource::Network(forensic_network_message(network))
+        }
+        ForensicResourceRecord::Threads(threads) => Resource::Threads(proto::ThreadRecords {
+            entries: threads.into_iter().map(forensic_thread_message).collect(),
+        }),
+    };
+
+    process_envelope(
+        record.process_identity,
+        record.timestamp_unix_ns,
+        record.timestamp_monotonic_ns,
+        resource,
+    )
+    .encode_to_vec()
 }
 
 /// Encodes one system observation as an unframed Protobuf message.
@@ -161,7 +190,20 @@ fn process_message(record: model::ObservationRecord) -> proto::ProcessRecord {
         }),
     };
 
-    let identity = record.process_identity;
+    process_envelope(
+        record.process_identity,
+        record.timestamp_unix_ns,
+        record.timestamp_monotonic_ns,
+        resource,
+    )
+}
+
+fn process_envelope(
+    identity: model::ProcessIdentity,
+    timestamp_unix_ns: u64,
+    timestamp_monotonic_ns: u64,
+    resource: proto::process_record::Resource,
+) -> proto::ProcessRecord {
     proto::ProcessRecord {
         process_identity: Some(proto::ProcessIdentity {
             pid: identity.pid,
@@ -174,8 +216,8 @@ fn process_message(record: model::ObservationRecord) -> proto::ProcessRecord {
                     value: label.value,
                 }),
         }),
-        timestamp_unix_ns: record.timestamp_unix_ns,
-        timestamp_monotonic_ns: record.timestamp_monotonic_ns,
+        timestamp_unix_ns,
+        timestamp_monotonic_ns,
         process_state: None,
         resource: Some(resource),
     }
@@ -237,6 +279,66 @@ fn thread_message(record: model::ThreadRecord) -> proto::ThreadRecord {
     }
 }
 
+fn forensic_cpu_message(record: model::ForensicCpuRecord) -> proto::CpuRecord {
+    proto::CpuRecord {
+        forensic: Some(proto::ForensicCpuRecord {
+            runtime_ns: record.runtime_ns,
+            utilization: record
+                .utilization
+                .map(|value| proto::ForensicCpuUtilization {
+                    interval_ns: value.interval_ns,
+                    percent: value.percent,
+                }),
+        }),
+        ..Default::default()
+    }
+}
+
+fn forensic_memory_message(record: model::ForensicMemoryRecord) -> proto::ForensicMemoryRecord {
+    proto::ForensicMemoryRecord {
+        minor_page_faults: record.minor_page_faults,
+        major_page_faults: record.major_page_faults,
+    }
+}
+
+fn forensic_network_message(record: model::ForensicNetworkRecord) -> proto::NetworkRecord {
+    proto::NetworkRecord {
+        forensic: Some(proto::ForensicNetworkRecord {
+            tcp: record.tcp.map(|value| proto::ForensicTcpCounters {
+                rx_bytes: value.rx_bytes,
+                tx_bytes: value.tx_bytes,
+                rx_messages: value.rx_messages,
+                tx_messages: value.tx_messages,
+            }),
+            udp: record.udp.map(|value| proto::ForensicUdpCounters {
+                rx_bytes: value.rx_bytes,
+                tx_bytes: value.tx_bytes,
+                rx_messages: value.rx_messages,
+                tx_messages: value.tx_messages,
+            }),
+            rates: record.rates.map(|rates| proto::ForensicNetworkRates {
+                interval_ns: rates.interval_ns,
+                rx_bytes_per_second: rates.rx_bytes_per_second,
+                tx_bytes_per_second: rates.tx_bytes_per_second,
+            }),
+        }),
+        ..Default::default()
+    }
+}
+
+fn forensic_thread_message(record: model::ForensicThreadRecord) -> proto::ThreadRecord {
+    proto::ThreadRecord {
+        identity: Some(proto::ThreadIdentity {
+            tid: record.identity.tid,
+            start_time_ticks: record.identity.start_time_ticks,
+        }),
+        cpu: record.cpu.map(forensic_cpu_message),
+        memory: record.memory.map(forensic_memory_message),
+        network: record.network.map(forensic_network_message),
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +356,148 @@ mod tests {
             (123, 456)
         );
         decoded.resource.unwrap()
+    }
+
+    fn forensic_round_trip(
+        resource: model::ForensicResourceRecord,
+    ) -> proto::process_record::Resource {
+        let bytes = encode_forensic_process(model::ForensicObservationRecord {
+            process_identity: model::ProcessIdentity {
+                pid: 42,
+                start_time_ticks: 100,
+                logical_label: None,
+                security_label: None,
+            },
+            timestamp_unix_ns: 123,
+            timestamp_monotonic_ns: 456,
+            resource,
+        });
+        let decoded = proto::ProcessRecord::decode(bytes.as_slice()).unwrap();
+        let identity = decoded.process_identity.unwrap();
+        assert_eq!((identity.pid, identity.start_time_ticks), (42, 100));
+        assert_eq!(
+            (decoded.timestamp_unix_ns, decoded.timestamp_monotonic_ns),
+            (123, 456)
+        );
+        decoded.resource.unwrap()
+    }
+
+    #[test]
+    fn forensic_process_cpu_and_memory_preserve_capture_values() {
+        use proto::process_record::Resource;
+
+        let Resource::Cpu(cpu) = forensic_round_trip(model::ForensicResourceRecord::Cpu(
+            model::ForensicCpuRecord {
+                runtime_ns: Some(20),
+                utilization: Some(model::CpuUtilization {
+                    interval_ns: 100,
+                    percent: 20.0,
+                }),
+            },
+        )) else {
+            panic!("expected CPU");
+        };
+        assert!(cpu.counters.is_none());
+        let forensic = cpu.forensic.unwrap();
+        assert_eq!(forensic.runtime_ns, Some(20));
+        let utilization = forensic.utilization.unwrap();
+        assert_eq!((utilization.interval_ns, utilization.percent), (100, 20.0));
+
+        let Resource::Memory(memory) = forensic_round_trip(model::ForensicResourceRecord::Memory(
+            model::ForensicMemoryRecord {
+                minor_page_faults: Some(0),
+                major_page_faults: None,
+            },
+        )) else {
+            panic!("expected memory");
+        };
+        assert!(memory.resident_bytes.is_none());
+        let forensic = memory.forensic.unwrap();
+        assert_eq!(
+            (forensic.minor_page_faults, forensic.major_page_faults),
+            (Some(0), None)
+        );
+    }
+
+    #[test]
+    fn forensic_process_network_preserves_socket_counters_and_rates() {
+        let proto::process_record::Resource::Network(network) = forensic_round_trip(
+            model::ForensicResourceRecord::Network(model::ForensicNetworkRecord {
+                tcp: Some(model::ForensicSocketCounters {
+                    rx_bytes: Some(72),
+                    rx_messages: Some(1),
+                    ..Default::default()
+                }),
+                udp: Some(model::ForensicSocketCounters {
+                    tx_bytes: Some(0),
+                    tx_messages: Some(1),
+                    ..Default::default()
+                }),
+                rates: Some(model::NetworkRates {
+                    interval_ns: 200,
+                    rx_bytes_per_second: None,
+                    tx_bytes_per_second: Some(0.0),
+                }),
+            }),
+        ) else {
+            panic!("expected network");
+        };
+        assert!(network.counters.is_none());
+        let forensic = network.forensic.unwrap();
+        let tcp = forensic.tcp.unwrap();
+        let udp = forensic.udp.unwrap();
+        let rates = forensic.rates.unwrap();
+        assert_eq!((tcp.rx_bytes, tcp.rx_messages), (Some(72), Some(1)));
+        assert_eq!((udp.tx_bytes, udp.tx_messages), (Some(0), Some(1)));
+        assert_eq!(
+            (
+                rates.interval_ns,
+                rates.rx_bytes_per_second,
+                rates.tx_bytes_per_second
+            ),
+            (200, None, Some(0.0))
+        );
+    }
+
+    #[test]
+    fn forensic_thread_measurements_preserve_thread_identity() {
+        let proto::process_record::Resource::Threads(threads) =
+            forensic_round_trip(model::ForensicResourceRecord::Threads(vec![
+                model::ForensicThreadRecord {
+                    identity: model::ThreadIdentity {
+                        tid: 43,
+                        start_time_ticks: 110,
+                    },
+                    cpu: Some(model::ForensicCpuRecord {
+                        runtime_ns: Some(0),
+                        utilization: None,
+                    }),
+                    memory: Some(model::ForensicMemoryRecord {
+                        minor_page_faults: None,
+                        major_page_faults: Some(2),
+                    }),
+                    network: Some(model::ForensicNetworkRecord {
+                        tcp: None,
+                        udp: Some(model::ForensicSocketCounters {
+                            rx_messages: Some(5),
+                            ..Default::default()
+                        }),
+                        rates: None,
+                    }),
+                },
+            ]))
+        else {
+            panic!("expected threads");
+        };
+        let thread = &threads.entries[0];
+        let identity = thread.identity.as_ref().unwrap();
+        assert_eq!((identity.tid, identity.start_time_ticks), (43, 110));
+        let cpu = thread.cpu.as_ref().unwrap().forensic.as_ref().unwrap();
+        assert_eq!(cpu.runtime_ns, Some(0));
+        assert_eq!(thread.memory.as_ref().unwrap().major_page_faults, Some(2));
+        let network = thread.network.as_ref().unwrap().forensic.as_ref().unwrap();
+        assert!(network.tcp.is_none());
+        assert_eq!(network.udp.as_ref().unwrap().rx_messages, Some(5));
     }
 
     #[test]
