@@ -2,13 +2,16 @@
 
 use super::common::{
     ACCENT_STYLE, ACTIVE_HEADER_STYLE, BORDER_STYLE, HEADER_STYLE, HOTKEY_STYLE,
-    SELECTED_ROW_STYLE, ScrollDirection, ScrollableTableState, common_controls, format_byte_rate,
-    format_bytes, format_percent, metric_cell, mouse_scroll_direction, render_scrollable_table,
+    PROCESS_KERNEL_STYLE, PROCESS_USERSPACE_STYLE, SELECTED_ROW_STYLE, ScrollDirection,
+    ScrollableTableState, common_controls, format_byte_rate, format_bytes, format_percent,
+    metric_cell, mouse_scroll_direction, process_cpu_utilization, process_proportional_memory,
+    process_read_rate, process_resident_memory, process_type, process_virtual_memory,
+    process_write_rate, render_scrollable_table,
 };
 use crossterm::event::{KeyCode, MouseEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
 use rdk_observer_core::process_filter::ProcessFilter as CoreProcessFilter;
@@ -35,8 +38,6 @@ const TABLE_WIDTHS: [Constraint; 10] = [
     Constraint::Length(14), // WRITE
     Constraint::Length(16), // START TIME
 ];
-const KERNEL_STYLE: Style = Style::new().fg(Color::Magenta);
-const USERSPACE_STYLE: Style = Style::new().fg(Color::Green);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Process screen state
@@ -322,12 +323,12 @@ fn render_totals(
         totals_row(
             "kernel",
             kernel_totals,
-            KERNEL_STYLE.add_modifier(Modifier::BOLD),
+            PROCESS_KERNEL_STYLE.add_modifier(Modifier::BOLD),
         ),
         totals_row(
             "userspace",
             userspace_totals,
-            USERSPACE_STYLE.add_modifier(Modifier::BOLD),
+            PROCESS_USERSPACE_STYLE.add_modifier(Modifier::BOLD),
         ),
         totals_row("rdk", rdk_totals, HOTKEY_STYLE),
     ];
@@ -353,16 +354,16 @@ fn process_row(process: &RegisteredProcess) -> Row<'_> {
     let read_rate = process_read_rate(process);
     let write_rate = process_write_rate(process);
     let process_type_style = if process.kernel_thread() {
-        KERNEL_STYLE
+        PROCESS_KERNEL_STYLE
     } else {
-        USERSPACE_STYLE
+        PROCESS_USERSPACE_STYLE
     };
 
     Row::new([
         Cell::from(Line::from(process.key().pid.to_string()).right_aligned()),
         Cell::from(process.command()),
         Cell::from(process_type(process)).style(process_type_style),
-        metric_cell(format_percent(cpu_utilization(process))),
+        metric_cell(format_percent(process_cpu_utilization(process))),
         metric_cell(format_bytes(virtual_memory)),
         metric_cell(format_bytes(resident_memory)),
         metric_cell(format_bytes(proportional_memory)),
@@ -444,7 +445,7 @@ fn calculate_process_totals(
 ////////////////////////////////////////////////////////////////////////////////
 /// Add one process to the totals
 fn add_process_to_totals(totals: &mut ProcessTotals, process: &RegisteredProcess) {
-    add_optional_float(&mut totals.cpu, cpu_utilization(process));
+    add_optional_float(&mut totals.cpu, process_cpu_utilization(process));
     add_optional_value(&mut totals.virtual_memory, process_virtual_memory(process));
     add_optional_value(
         &mut totals.resident_memory,
@@ -488,9 +489,10 @@ fn filter_processes(processes: &mut Vec<RegisteredProcess>, process_filter: Proc
 fn sort_processes(processes: &mut [RegisteredProcess], process_sort_column: ProcessSortColumn) {
     processes.sort_by(|left, right| {
         let ordering = match process_sort_column {
-            ProcessSortColumn::Cpu => {
-                compare_optional_floats(cpu_utilization(left), cpu_utilization(right))
-            }
+            ProcessSortColumn::Cpu => compare_optional_floats(
+                process_cpu_utilization(left),
+                process_cpu_utilization(right),
+            ),
             ProcessSortColumn::VirtualMemory => {
                 process_virtual_memory(right).cmp(&process_virtual_memory(left))
             }
@@ -520,66 +522,4 @@ fn compare_optional_floats(left: Option<f64>, right: Option<f64>) -> Ordering {
     let right = right.unwrap_or(f64::NEG_INFINITY);
 
     right.total_cmp(&left)
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// Process metrics
-
-fn cpu_utilization(process: &RegisteredProcess) -> Option<f64> {
-    process
-        .last_cpu_record
-        .as_ref()
-        .and_then(|record| record.1.utilization)
-        .map(|value| value.percent)
-}
-
-////////////////////////////////////////////////////////////////////////////////
-fn process_type(process: &RegisteredProcess) -> &'static str {
-    if process.kernel_thread() {
-        "kernel"
-    } else {
-        "userspace"
-    }
-}
-
-////////////////////////////////////////////////////////////////////////////////
-fn process_virtual_memory(process: &RegisteredProcess) -> Option<u64> {
-    process
-        .last_memory_record
-        .as_ref()
-        .and_then(|record| record.1.virtual_bytes)
-}
-
-////////////////////////////////////////////////////////////////////////////////
-fn process_resident_memory(process: &RegisteredProcess) -> Option<u64> {
-    process
-        .last_memory_record
-        .as_ref()
-        .and_then(|record| record.1.resident_bytes)
-}
-
-////////////////////////////////////////////////////////////////////////////////
-fn process_proportional_memory(process: &RegisteredProcess) -> Option<u64> {
-    process
-        .last_memory_record
-        .as_ref()
-        .and_then(|record| record.1.proportional_bytes)
-}
-
-////////////////////////////////////////////////////////////////////////////////
-fn process_read_rate(process: &RegisteredProcess) -> Option<f64> {
-    process
-        .last_io_record
-        .as_ref()
-        .and_then(|record| record.1.rates.as_ref())
-        .and_then(|rates| rates.read_bytes_per_second)
-}
-
-////////////////////////////////////////////////////////////////////////////////
-fn process_write_rate(process: &RegisteredProcess) -> Option<f64> {
-    process
-        .last_io_record
-        .as_ref()
-        .and_then(|record| record.1.rates.as_ref())
-        .and_then(|rates| rates.write_bytes_per_second)
 }

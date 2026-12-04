@@ -6,6 +6,7 @@ use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState};
+use rdk_observer_core::process_registry::RegisteredProcess;
 
 ////////////////////////////////////////////////////////////////////////////////
 // Shared values and styles
@@ -23,6 +24,9 @@ pub const SELECTED_ROW_STYLE: Style = Style::new()
     .fg(Color::Black)
     .bg(Color::Cyan)
     .add_modifier(Modifier::BOLD);
+
+pub const PROCESS_KERNEL_STYLE: Style = Style::new().fg(Color::Magenta);
+pub const PROCESS_USERSPACE_STYLE: Style = Style::new().fg(Color::Green);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Shared table state
@@ -247,4 +251,48 @@ pub fn format_count(value: Option<u64>) -> Option<String> {
 /// Format an integer with one decimal place
 fn format_scaled_integer(value: u64, unit: u64, suffix: &str) -> String {
     format!("{:.1}{suffix}", value as f64 / unit as f64)
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Process metrics
+////////////////////////////////////////////////////////////////////////////////
+pub fn process_type(process: &RegisteredProcess) -> &'static str {
+    if process.kernel_thread() {
+        "kernel"
+    } else {
+        "userspace"
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+pub fn process_cpu_utilization(process: &RegisteredProcess) -> Option<f64> {
+    let record = process.last_cpu_record.as_ref()?;
+    Some(record.1.utilization.as_ref()?.percent)
+}
+
+////////////////////////////////////////////////////////////////////////////////
+pub fn process_virtual_memory(process: &RegisteredProcess) -> Option<u64> {
+    process.last_memory_record.as_ref()?.1.virtual_bytes
+}
+
+////////////////////////////////////////////////////////////////////////////////
+pub fn process_resident_memory(process: &RegisteredProcess) -> Option<u64> {
+    process.last_memory_record.as_ref()?.1.resident_bytes
+}
+
+////////////////////////////////////////////////////////////////////////////////
+pub fn process_proportional_memory(process: &RegisteredProcess) -> Option<u64> {
+    process.last_memory_record.as_ref()?.1.proportional_bytes
+}
+
+////////////////////////////////////////////////////////////////////////////////
+pub fn process_read_rate(process: &RegisteredProcess) -> Option<f64> {
+    let record = process.last_io_record.as_ref()?;
+    record.1.rates.as_ref()?.read_bytes_per_second
+}
+
+////////////////////////////////////////////////////////////////////////////////
+pub fn process_write_rate(process: &RegisteredProcess) -> Option<f64> {
+    let record = process.last_io_record.as_ref()?;
+    record.1.rates.as_ref()?.write_bytes_per_second
 }
