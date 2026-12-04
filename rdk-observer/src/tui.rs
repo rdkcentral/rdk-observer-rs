@@ -3,6 +3,7 @@
 //! The TUI displays data from the process and system registries
 
 mod common;
+mod finished_screen;
 mod process_screen;
 mod system_screen;
 
@@ -15,6 +16,7 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+use finished_screen::FinishedScreen;
 use futures::StreamExt;
 use process_screen::ProcessScreen;
 use ratatui::backend::CrosstermBackend;
@@ -42,14 +44,16 @@ const MIN_CONTENT_HEIGHT: u16 = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TuiView {
     Processes,
+    Finished,
     System,
 }
 
 impl TuiView {
     ////////////////////////////////////////////////////////////////////////////////
-    fn toggle(self) -> Self {
+    fn next(self) -> Self {
         match self {
-            Self::Processes => Self::System,
+            Self::Processes => Self::Finished,
+            Self::Finished => Self::System,
             Self::System => Self::Processes,
         }
     }
@@ -58,7 +62,8 @@ impl TuiView {
     fn index(self) -> usize {
         match self {
             Self::Processes => 0,
-            Self::System => 1,
+            Self::Finished => 1,
+            Self::System => 2,
         }
     }
 }
@@ -69,6 +74,7 @@ struct TerminalUi {
     context: RuntimeContext,
     view: TuiView,
     process_screen: ProcessScreen,
+    finished_screen: FinishedScreen,
     system_screen: SystemScreen,
 }
 
@@ -153,6 +159,7 @@ impl TerminalUi {
             context,
             view: TuiView::Processes,
             process_screen: ProcessScreen::default(),
+            finished_screen: FinishedScreen::default(),
             system_screen: SystemScreen::default(),
         }
     }
@@ -162,6 +169,7 @@ impl TerminalUi {
     fn render(&mut self, frame: &mut Frame<'_>) {
         let controls_height = match self.view {
             TuiView::Processes => process_screen::CONTROLS_HEIGHT,
+            TuiView::Finished => finished_screen::CONTROLS_HEIGHT,
             TuiView::System => system_screen::CONTROLS_HEIGHT,
         };
         let [tabs_area, content_area, controls_area] = Layout::default()
@@ -178,6 +186,10 @@ impl TerminalUi {
         match self.view {
             TuiView::Processes => {
                 self.process_screen
+                    .render(frame, content_area, controls_area, &self.context);
+            }
+            TuiView::Finished => {
+                self.finished_screen
                     .render(frame, content_area, controls_area, &self.context);
             }
             TuiView::System => {
@@ -226,12 +238,13 @@ impl TerminalUi {
         }
 
         if event.code == KeyCode::Tab {
-            self.view = self.view.toggle();
+            self.view = self.view.next();
             return true;
         }
 
         match self.view {
             TuiView::Processes => self.process_screen.handle_key_event(event.code),
+            TuiView::Finished => self.finished_screen.handle_key_event(event.code),
             TuiView::System => self.system_screen.handle_key_event(event.code),
         }
 
@@ -243,6 +256,7 @@ impl TerminalUi {
     fn handle_mouse_event(&mut self, event: MouseEvent) -> bool {
         match self.view {
             TuiView::Processes => self.process_screen.handle_mouse_event(event),
+            TuiView::Finished => self.finished_screen.handle_mouse_event(event),
             TuiView::System => self.system_screen.handle_mouse_event(event),
         }
     }
@@ -250,7 +264,7 @@ impl TerminalUi {
     ////////////////////////////////////////////////////////////////////////////////
     /// Draw the screen tabs
     fn render_tabs(&self, frame: &mut Frame<'_>, area: Rect) {
-        let tabs = Tabs::new(["Processes", "System"])
+        let tabs = Tabs::new(["Active Processes", "Finished Processes", "System"])
             .select(self.view.index())
             .highlight_style(ACTIVE_HEADER_STYLE)
             .divider(" | ")
