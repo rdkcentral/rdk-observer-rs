@@ -556,6 +556,16 @@ Aya will attach the eBPF programs needed for the investigation and filter observ
 
 The runtime will coalesce repeated triggers for an active target and end each session when its capture policy completes or its target exits. It will release resources as sessions end and return to normal mode when the last session ends. If capture cannot start, the observer will report the failure and continue normal collection. [ADR-0003](docs/architecture/adr/0003-trigger-process-capture-with-bpf-events.md) [ADR-0005](docs/architecture/adr/0005-trigger-and-bound-forensic-capture.md)
 
+### Candidate capture sources
+
+The Protobuf schema defines optional forensic measurements for the target process or thread. The schema comments identify these candidate sources. [Observation schema](rdk-observer-core/proto/observation.proto)
+
+| Resource | Capture source | Measurements |
+| --- | --- | --- |
+| CPU | `sched_switch` tracepoint | Scheduled runtime in nanoseconds and utilization derived from runtime deltas (`ForensicCpuRecord`). |
+| Memory | `PERF_COUNT_SW_PAGE_FAULTS_MIN` and `PERF_COUNT_SW_PAGE_FAULTS_MAJ` perf software events | Minor and major page-fault counts (`ForensicMemoryRecord`). |
+| Network | Entry and return probes for `tcp_sendmsg`, `tcp_recvmsg`, `udp_sendmsg`, `udp_recvmsg`, `udpv6_sendmsg`, and `udpv6_recvmsg` | TCP and UDP payload bytes, socket operation counts, and optional transfer rates (`ForensicNetworkRecord`). |
+
 ### Forensic trigger events
 
 The proposed rules use observer measurements and lifecycle events to select session targets. FT-10 corroborates other rules, and FT-11 records hardware-health observations. Pressure stall information (PSI) thresholds use the kernel's 10-second averages (`avg10`). MAD means median absolute deviation.
