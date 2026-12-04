@@ -8,6 +8,8 @@
 //! per-device storage I/O, or per-interface network measurements. Unavailable
 //! measurements use `None` rather than zero, and independently sampled records
 //! are not an atomic snapshot.
+//! Forensic observations carry CPU, page-fault, or socket measurements from a
+//! targeted process or thread capture.
 //!
 //! These types describe the data passed to `output_encoding`, which will map
 //! records to shared Protobuf messages and serialize them using `prost`.
@@ -334,6 +336,77 @@ pub struct ThreadRecord {
     pub cpu: Option<CpuRecord>,
     /// Optional storage I/O counters and transfer rates for this thread.
     pub storage: Option<StorageRecord>,
+}
+
+// -----------------------------------------------------------------------------
+// Forensic records
+// -----------------------------------------------------------------------------
+
+/// A timestamped observation from a targeted process or thread capture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForensicObservationRecord {
+    /// Identity of the target process or the process that owns the sampled threads.
+    pub process_identity: ProcessIdentity,
+    /// Observation time in nanoseconds since the Unix epoch.
+    pub timestamp_unix_ns: u64,
+    /// Observation time in nanoseconds on the monotonic clock.
+    pub timestamp_monotonic_ns: u64,
+    /// Measurements for the target thread group or for selected threads.
+    pub resource: ForensicResourceRecord,
+}
+
+/// Captured measurements for a whole thread group or for selected threads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ForensicResourceRecord {
+    Cpu(ForensicCpuRecord),
+    Memory(ForensicMemoryRecord),
+    Network(ForensicNetworkRecord),
+    Threads(Vec<ForensicThreadRecord>),
+}
+
+/// Captured measurements attributed to one thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForensicThreadRecord {
+    pub identity: ThreadIdentity,
+    pub cpu: Option<ForensicCpuRecord>,
+    pub memory: Option<ForensicMemoryRecord>,
+    pub network: Option<ForensicNetworkRecord>,
+}
+
+/// CPU measurements from a targeted scheduler capture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForensicCpuRecord {
+    /// Cumulative scheduled time in nanoseconds observed during the current capture.
+    pub runtime_ns: Option<u64>,
+    /// Utilization derived within the current capture, with 100% representing one CPU.
+    pub utilization: Option<CpuUtilization>,
+}
+
+/// Cumulative page faults observed during the current capture.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForensicMemoryRecord {
+    pub minor_page_faults: Option<u64>,
+    pub major_page_faults: Option<u64>,
+}
+
+/// Socket accounting from a targeted process or thread capture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForensicNetworkRecord {
+    /// TCP payload bytes and successful socket operation counts during capture.
+    pub tcp: Option<ForensicSocketCounters>,
+    /// UDP payload bytes and successful datagram operation counts during capture.
+    pub udp: Option<ForensicSocketCounters>,
+    /// Byte rates derived from payload totals within the current capture.
+    pub rates: Option<NetworkRates>,
+}
+
+/// Payload bytes and operation counts observed during a TCP or UDP capture.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForensicSocketCounters {
+    pub rx_bytes: Option<u64>,
+    pub tx_bytes: Option<u64>,
+    pub rx_messages: Option<u64>,
+    pub tx_messages: Option<u64>,
 }
 
 // -----------------------------------------------------------------------------
