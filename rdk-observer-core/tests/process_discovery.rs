@@ -129,13 +129,13 @@ async fn reused_pid_is_registered_as_a_new_identity() {
     let runtime = TestRuntime::start_default().await;
     let registry = &runtime.context().process_registry;
 
-    let old = runtime.spawn_with("old", |e| e.pid = 500);
+    let old = runtime.spawn_with("old", |e| e.pid = ProcessId(500));
     wait_until("old registered", || registry.get_process(&old.key())).await;
 
     let old_key = old.exit(Ok(0));
     wait_until("old finished", || registry.get_finished_process(&old_key)).await;
 
-    let new = runtime.spawn_with("new", |e| e.pid = 500);
+    let new = runtime.spawn_with("new", |e| e.pid = ProcessId(500));
     let registered = wait_until("new registered", || registry.get_process(&new.key())).await;
     assert_ne!(registered.key(), old_key);
     assert_eq!(registered.command(), "new");
