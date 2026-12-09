@@ -1,20 +1,18 @@
 //! Observer runtime with a test-controlled platform.
 //!
-//! [TestRuntime] runs the real runtime against a procfs/sysfs tree in a temp
-//! directory:
+//! [TestRuntime] runs the real runtime against an in-memory test platform:
 //! - system-wide stats are set through [TestSystem]
 //! - lifecycle events triggered through [TestDiscovery]
 //! - processes are spawned with [TestProcess]
 
 use super::test_discovery::TestDiscovery;
-use super::test_process::{TestProcess, TestProcessConfig};
+use super::test_process::{TestProcess, TestProcessData, TestProcesses};
 use super::test_system::TestSystem;
 use crate::common::test_runtime_platform::TestRuntimePlatform;
+use rdk_observer_core::process_worker::ProcessId;
 use rdk_observer_core::runtime::{Runtime, RuntimeConfig, RuntimeContext};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use tempfile::TempDir;
 use tokio::task::JoinSet;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -29,16 +27,14 @@ pub struct TestRuntime {
     runtime: Option<Runtime>,
     join_set: JoinSet<()>,
     context: RuntimeContext,
-    proc_root: PathBuf,
     next_pid: AtomicI32,
     next_start_time: AtomicU64,
-    /// declared last, so it is removed after everything that uses it
-    root: TempDir,
 }
 
 /// State shared between test runtime components
 pub struct TestRuntimeShared {
     pub system: TestSystem,
+    pub processes: TestProcesses,
     pub discovery: TestDiscovery,
 }
 
@@ -46,18 +42,12 @@ impl TestRuntime {
     ////////////////////////////////////////////////////////////////////////////////
     /// Same as [TestRuntime::default] but allows adjusting the defaults
     pub fn new(config_fn: impl FnOnce(&mut RuntimeConfig)) -> Self {
-        let root = tempfile::Builder::new()
-            .prefix("test-runtime-")
-            .tempdir()
-            .expect("failed to create temp dir");
-
-        let proc_root = root.path().join("proc");
-
         let mut config = RuntimeConfig::default();
         config_fn(&mut config);
 
         let shared = Arc::new(TestRuntimeShared {
             system: TestSystem::new(),
+            processes: TestProcesses::default(),
             discovery: TestDiscovery::new(),
         });
 
@@ -70,10 +60,8 @@ impl TestRuntime {
             runtime: Some(runtime),
             join_set: Default::default(),
             context,
-            proc_root,
             next_pid: AtomicI32::new(FIRST_PID),
             next_start_time: AtomicU64::new(FIRST_START_TIME),
-            root,
         }
     }
 
@@ -129,21 +117,21 @@ impl TestRuntime {
     pub fn spawn_with(
         &self,
         comm: &str,
-        config_fn: impl FnOnce(&mut TestProcessConfig),
+        configure: impl FnOnce(&mut TestProcessData),
     ) -> TestProcess {
         let pid = self.next_pid();
         let comm = comm.to_string();
         let start_time = self.next_start_time();
-        let mut config = TestProcessConfig::new(pid, comm, start_time);
-        config_fn(&mut config);
+        let mut data = TestProcessData::new(pid, comm, start_time);
+        configure(&mut data);
 
-        TestProcess::spawn(self.proc_root.clone(), self.shared.clone(), config)
+        TestProcess::spawn(self.shared.clone(), data)
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     /// Generate next process pid
-    fn next_pid(&self) -> i32 {
-        self.next_pid.fetch_add(1, Ordering::Relaxed)
+    fn next_pid(&self) -> ProcessId {
+        ProcessId(self.next_pid.fetch_add(1, Ordering::Relaxed))
     }
 
     ////////////////////////////////////////////////////////////////////////////////
