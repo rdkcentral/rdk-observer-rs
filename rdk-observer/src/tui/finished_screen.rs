@@ -3,9 +3,10 @@
 use super::common::{
     ACCENT_STYLE, BORDER_STYLE, HEADER_STYLE, HOTKEY_STYLE, PROCESS_KERNEL_STYLE,
     PROCESS_USERSPACE_STYLE, SELECTED_ROW_STYLE, ScrollDirection, ScrollableTableState,
-    UNAVAILABLE_STYLE, UNAVAILABLE_VALUE, common_controls, format_bytes, format_percent,
-    metric_cell, mouse_scroll_direction, process_cpu_utilization, process_proportional_memory,
-    process_resident_memory, process_type, process_virtual_memory, render_scrollable_table,
+    SearchState, UNAVAILABLE_STYLE, UNAVAILABLE_VALUE, common_controls, format_bytes,
+    format_percent, metric_cell, mouse_scroll_direction, process_cpu_utilization,
+    process_proportional_memory, process_resident_memory, process_type, process_virtual_memory,
+    render_scrollable_table,
 };
 use crossterm::event::{KeyCode, MouseEvent};
 use ratatui::Frame;
@@ -39,6 +40,7 @@ const EXIT_SIGNAL_STYLE: Style = Style::new().fg(Color::Red).add_modifier(Modifi
 #[derive(Default)]
 pub struct FinishedScreen {
     table: ScrollableTableState,
+    search: SearchState,
 }
 
 impl FinishedScreen {
@@ -49,6 +51,35 @@ impl FinishedScreen {
             KeyCode::Up => self.table.scroll(ScrollDirection::Up),
             KeyCode::Down => self.table.scroll(ScrollDirection::Down),
             _ => {}
+        }
+    }
+
+    pub fn handle_search_event(&mut self, code: KeyCode) -> bool {
+        if self.search.is_editing() {
+            match code {
+                KeyCode::Char(ch) => {
+                    self.search.input_char(ch);
+                }
+                KeyCode::Backspace => self.search.backspace(),
+                KeyCode::Enter => {
+                    self.search.confirm();
+                    self.table.reset_selection();
+                }
+                KeyCode::Esc => {
+                    self.search.handle_esc();
+                }
+                _ => {}
+            }
+            return true;
+        }
+
+        match code {
+            KeyCode::Char(ch) if self.search.input_char(ch) => return true,
+            KeyCode::Esc if self.search.handle_esc() => {
+                self.table.reset_selection();
+                return true;
+            }
+            _ => false,
         }
     }
 
@@ -76,7 +107,8 @@ impl FinishedScreen {
         context: &RuntimeContext,
     ) {
         // registry history is oldest first, show the newest first
-        let processes = context.process_registry.get_finished_snapshot();
+        let mut processes = context.process_registry.get_finished_snapshot();
+        processes.retain(|process| self.search.matches(process.command()));
 
         let rows = processes.iter().rev().map(render_finished_row);
         let table = Table::new(rows, TABLE_WIDTHS)
@@ -98,6 +130,7 @@ impl FinishedScreen {
                 Block::default()
                     .title(format!(" FINISHED PROCESSES: {} ", processes.len()))
                     .title_style(ACCENT_STYLE)
+                    .title(self.search.title_line())
                     .borders(Borders::ALL)
                     .border_style(BORDER_STYLE),
             )
