@@ -1,12 +1,13 @@
 //! Shared TUI state, widgets, styles, and value formatting
 
-use crossterm::event::{MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState};
 use rdk_observer_core::process_registry::RegisteredProcess;
+use regex::Regex;
 
 ////////////////////////////////////////////////////////////////////////////////
 // Shared values and styles
@@ -148,6 +149,110 @@ fn render_table_scrollbar(
         }),
         &mut state,
     );
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Shared search state
+
+#[derive(Debug, Default)]
+pub struct SearchState {
+    query: String,
+    regex: Option<Regex>,
+    is_editing: bool,
+}
+
+impl SearchState {
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Intercept key events while searching
+    pub fn intercept_key_event(&mut self, code: KeyCode, table: &mut ScrollableTableState) -> bool {
+        if self.is_editing {
+            match code {
+                KeyCode::Char(ch) => {
+                    self.query.push(ch);
+                    self.update_regex();
+                }
+                KeyCode::Backspace => {
+                    self.query.pop();
+                    self.update_regex();
+                }
+                KeyCode::Enter => {
+                    self.is_editing = false;
+                    table.reset_selection();
+                }
+                KeyCode::Esc => {
+                    self.is_editing = false;
+                    self.query.clear();
+                    self.regex = None;
+                }
+                _ => {}
+            }
+            return true;
+        }
+
+        match code {
+            KeyCode::Char('/') => {
+                self.is_editing = true;
+                true
+            }
+            KeyCode::Esc if !self.query.is_empty() => {
+                self.is_editing = false;
+                self.query.clear();
+                self.regex = None;
+                table.reset_selection();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Check whether a process command matches the search query
+    pub fn matches(&self, command: &str) -> bool {
+        if self.query.is_empty() {
+            return true;
+        }
+
+        if let Some(regex) = &self.regex {
+            return regex.is_match(command);
+        }
+
+        command
+            .as_bytes()
+            .windows(self.query.len())
+            .any(|window| window.eq_ignore_ascii_case(self.query.as_bytes()))
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Build right-aligned block title for the search bar
+    pub fn title_line(&self) -> Line<'_> {
+        let content = if self.is_editing {
+            format!(" Search: [{}_] ", self.query)
+        } else if !self.query.is_empty() {
+            format!(" Search: [{}] ", self.query)
+        } else {
+            " Search: [/] ".to_string()
+        };
+
+        let style = if self.is_editing || !self.query.is_empty() {
+            ACCENT_STYLE
+        } else {
+            HOTKEY_STYLE
+        };
+
+        Line::from(Span::styled(content, style)).right_aligned()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn update_regex(&mut self) {
+        self.regex = if self.query.is_empty() {
+            None
+        } else {
+            regex::RegexBuilder::new(&self.query)
+                .case_insensitive(true)
+                .build()
+                .ok()
+        };
+    }
 }
 
 ////////////////////////////////////////////////////////////////////////////////

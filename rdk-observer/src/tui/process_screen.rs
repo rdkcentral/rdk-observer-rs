@@ -3,10 +3,10 @@
 use super::common::{
     ACCENT_STYLE, ACTIVE_HEADER_STYLE, BORDER_STYLE, HEADER_STYLE, HOTKEY_STYLE,
     PROCESS_KERNEL_STYLE, PROCESS_USERSPACE_STYLE, SELECTED_ROW_STYLE, ScrollDirection,
-    ScrollableTableState, common_controls, format_byte_rate, format_bytes, format_percent,
-    metric_cell, mouse_scroll_direction, process_cpu_utilization, process_proportional_memory,
-    process_read_rate, process_resident_memory, process_type, process_virtual_memory,
-    process_write_rate, render_scrollable_table,
+    ScrollableTableState, SearchState, common_controls, format_byte_rate, format_bytes,
+    format_percent, metric_cell, mouse_scroll_direction, process_cpu_utilization,
+    process_proportional_memory, process_read_rate, process_resident_memory, process_type,
+    process_virtual_memory, process_write_rate, render_scrollable_table,
 };
 use crossterm::event::{KeyCode, MouseEvent};
 use ratatui::Frame;
@@ -112,9 +112,10 @@ struct ProcessTotals {
 }
 
 pub struct ProcessScreen {
-    table: ScrollableTableState,
     sort_column: ProcessSortColumn,
     filter: ProcessFilter,
+    table: ScrollableTableState,
+    search: SearchState,
 }
 
 impl Default for ProcessScreen {
@@ -124,6 +125,7 @@ impl Default for ProcessScreen {
             table: ScrollableTableState::default(),
             sort_column: ProcessSortColumn::Cpu,
             filter: ProcessFilter::All,
+            search: SearchState::default(),
         }
     }
 }
@@ -143,6 +145,12 @@ impl ProcessScreen {
             KeyCode::Down => self.table.scroll(ScrollDirection::Down),
             _ => {}
         }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Intercept process screen key for searching
+    pub fn intercept_key_event(&mut self, code: KeyCode) -> bool {
+        self.search.intercept_key_event(code, &mut self.table)
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -171,7 +179,7 @@ impl ProcessScreen {
         let mut processes = context.process_registry.get_snapshot();
         let total_process_count = processes.len();
         let (kernel_totals, userspace_totals, rdk_totals) = calculate_process_totals(&processes);
-        filter_processes(&mut processes, self.filter);
+        filter_processes(&mut processes, self.filter, &self.search);
         sort_processes(&mut processes, self.sort_column);
 
         let [process_area, totals_area] = Layout::default()
@@ -262,6 +270,7 @@ impl ProcessScreen {
             .block(
                 Block::default()
                     .title(title)
+                    .title(self.search.title_line())
                     .borders(Borders::ALL)
                     .border_style(BORDER_STYLE),
             )
@@ -475,12 +484,20 @@ fn add_optional_float(total: &mut Option<f64>, value: Option<f64>) {
 
 ////////////////////////////////////////////////////////////////////////////////
 /// Filter the process list
-fn filter_processes(processes: &mut Vec<RegisteredProcess>, process_filter: ProcessFilter) {
-    processes.retain(|process| match process_filter {
-        ProcessFilter::All => true,
-        ProcessFilter::Kernel => process.kernel_thread(),
-        ProcessFilter::Userspace => !process.kernel_thread(),
-        ProcessFilter::Rdk => CoreProcessFilter::is_rdk_process(process.command()),
+fn filter_processes(
+    processes: &mut Vec<RegisteredProcess>,
+    process_filter: ProcessFilter,
+    search: &SearchState,
+) {
+    processes.retain(|process| {
+        let matches_type = match process_filter {
+            ProcessFilter::All => true,
+            ProcessFilter::Kernel => process.kernel_thread(),
+            ProcessFilter::Userspace => !process.kernel_thread(),
+            ProcessFilter::Rdk => CoreProcessFilter::is_rdk_process(process.command()),
+        };
+
+        matches_type && search.matches(process.command())
     });
 }
 

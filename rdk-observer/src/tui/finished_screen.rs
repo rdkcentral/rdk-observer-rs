@@ -3,9 +3,10 @@
 use super::common::{
     ACCENT_STYLE, BORDER_STYLE, HEADER_STYLE, HOTKEY_STYLE, PROCESS_KERNEL_STYLE,
     PROCESS_USERSPACE_STYLE, SELECTED_ROW_STYLE, ScrollDirection, ScrollableTableState,
-    UNAVAILABLE_STYLE, UNAVAILABLE_VALUE, common_controls, format_bytes, format_percent,
-    metric_cell, mouse_scroll_direction, process_cpu_utilization, process_proportional_memory,
-    process_resident_memory, process_type, process_virtual_memory, render_scrollable_table,
+    SearchState, UNAVAILABLE_STYLE, UNAVAILABLE_VALUE, common_controls, format_bytes,
+    format_percent, metric_cell, mouse_scroll_direction, process_cpu_utilization,
+    process_proportional_memory, process_resident_memory, process_type, process_virtual_memory,
+    render_scrollable_table,
 };
 use crossterm::event::{KeyCode, MouseEvent};
 use ratatui::Frame;
@@ -39,6 +40,7 @@ const EXIT_SIGNAL_STYLE: Style = Style::new().fg(Color::Red).add_modifier(Modifi
 #[derive(Default)]
 pub struct FinishedScreen {
     table: ScrollableTableState,
+    search: SearchState,
 }
 
 impl FinishedScreen {
@@ -50,6 +52,12 @@ impl FinishedScreen {
             KeyCode::Down => self.table.scroll(ScrollDirection::Down),
             _ => {}
         }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Intercept finished screen key for searching
+    pub fn intercept_key_event(&mut self, code: KeyCode) -> bool {
+        self.search.intercept_key_event(code, &mut self.table)
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -76,7 +84,8 @@ impl FinishedScreen {
         context: &RuntimeContext,
     ) {
         // registry history is oldest first, show the newest first
-        let processes = context.process_registry.get_finished_snapshot();
+        let mut processes = context.process_registry.get_finished_snapshot();
+        processes.retain(|process| self.search.matches(process.command()));
 
         let rows = processes.iter().rev().map(render_finished_row);
         let table = Table::new(rows, TABLE_WIDTHS)
@@ -98,6 +107,7 @@ impl FinishedScreen {
                 Block::default()
                     .title(format!(" FINISHED PROCESSES: {} ", processes.len()))
                     .title_style(ACCENT_STYLE)
+                    .title(self.search.title_line())
                     .borders(Borders::ALL)
                     .border_style(BORDER_STYLE),
             )

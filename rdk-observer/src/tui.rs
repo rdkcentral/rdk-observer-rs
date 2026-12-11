@@ -230,10 +230,23 @@ impl TerminalUi {
     ////////////////////////////////////////////////////////////////////////////////
     /// Handle global keys and pass other keys to the current screen
     fn handle_key_event(&mut self, event: KeyEvent) -> bool {
-        if matches!(event.code, KeyCode::Char('q' | 'Q') | KeyCode::Esc)
-            || (event.modifiers.contains(KeyModifiers::CONTROL)
-                && matches!(event.code, KeyCode::Char('c' | 'C')))
+        if event.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(event.code, KeyCode::Char('c' | 'C'))
         {
+            return false;
+        }
+
+        let intercepted = match self.view {
+            TuiView::Processes => self.process_screen.intercept_key_event(event.code),
+            TuiView::Finished => self.finished_screen.intercept_key_event(event.code),
+            TuiView::System => false,
+        };
+
+        if intercepted {
+            return true;
+        }
+
+        if matches!(event.code, KeyCode::Char('q' | 'Q') | KeyCode::Esc) {
             return false;
         }
 
