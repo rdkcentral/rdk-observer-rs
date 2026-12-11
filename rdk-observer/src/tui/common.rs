@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Scrollbar, ScrollbarOrientation, ScrollbarState, Table, TableState};
 use rdk_observer_core::process_registry::RegisteredProcess;
+use regex::Regex;
 
 ////////////////////////////////////////////////////////////////////////////////
 // Shared values and styles
@@ -149,6 +150,110 @@ fn render_table_scrollbar(
         &mut state,
     );
 }
+////////////////////////////////////////////////////////////////////////////////
+// Shared search state
+
+#[derive(Debug, Default)]
+pub struct SearchState {
+    query: String,
+    regex: Option<Regex>,
+    is_editing: bool,
+}
+
+impl SearchState {
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Process a typed character; returns true if search consumed it
+    pub fn input_char(&mut self, ch: char) -> bool {
+        if self.is_editing {
+            self.query.push(ch);
+            self.update_regex();
+            return true;
+        }
+
+        if ch == '/' {
+            self.is_editing = true;
+            return true;
+        }
+
+        false
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Remove the last character from the query
+    pub fn backspace(&mut self) {
+        self.query.pop();
+        self.update_regex();
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Exit edit mode and keep the current filter active
+    pub fn confirm(&mut self) {
+        self.is_editing = false;
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Cancel editing and clear the active filter; returns true if consumed
+    pub fn handle_esc(&mut self) -> bool {
+        if self.is_editing || !self.query.is_empty() {
+            self.is_editing = false;
+            self.query.clear();
+            self.regex = None;
+            return true;
+        }
+        false
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Build right-aligned block title for the search bar
+    pub fn title_line(&self) -> Line<'_> {
+        let content = if self.is_editing {
+            format!(" Search: [{}_] ", self.query)
+        } else if !self.query.is_empty() {
+            format!(" Search: [{}] ", self.query)
+        } else {
+            " Search: [/] ".to_string()
+        };
+
+        let style = if self.is_editing || !self.query.is_empty() {
+            ACCENT_STYLE
+        } else {
+            HOTKEY_STYLE
+        };
+
+        Line::from(Span::styled(content, style)).right_aligned()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Check whether a process command matches the search query
+    pub fn matches(&self, command: &str) -> bool {
+        if self.query.is_empty() {
+            return true;
+        }
+
+        if let Some(regex) = &self.regex {
+            return regex.is_match(command);
+        }
+
+        search(command, &self.query)
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    pub fn is_editing(&self) -> bool {
+        self.is_editing
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn update_regex(&mut self) {
+        self.regex = if self.query.is_empty() {
+            None
+        } else {
+            regex::RegexBuilder::new(&self.query)
+                .case_insensitive(true)
+                .build()
+                .ok()
+        };
+    }
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 /// Build controls shared by both screens
@@ -255,6 +360,18 @@ fn format_scaled_integer(value: u64, unit: u64, suffix: &str) -> String {
 
 ////////////////////////////////////////////////////////////////////////////////
 // Process metrics
+
+////////////////////////////////////////////////////////////////////////////////
+pub fn search(command: &str, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+
+    command
+        .as_bytes()
+        .windows(query.len())
+        .any(|window| window.eq_ignore_ascii_case(query.as_bytes()))
+}
 ////////////////////////////////////////////////////////////////////////////////
 pub fn process_type(process: &RegisteredProcess) -> &'static str {
     if process.kernel_thread() {

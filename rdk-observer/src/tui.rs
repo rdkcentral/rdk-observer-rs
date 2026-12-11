@@ -230,10 +230,17 @@ impl TerminalUi {
     ////////////////////////////////////////////////////////////////////////////////
     /// Handle global keys and pass other keys to the current screen
     fn handle_key_event(&mut self, event: KeyEvent) -> bool {
-        if matches!(event.code, KeyCode::Char('q' | 'Q') | KeyCode::Esc)
-            || (event.modifiers.contains(KeyModifiers::CONTROL)
-                && matches!(event.code, KeyCode::Char('c' | 'C')))
+        if event.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(event.code, KeyCode::Char('c' | 'C'))
         {
+            return false;
+        }
+
+        if self.handle_search_event(event.code) {
+            return true;
+        }
+
+        if matches!(event.code, KeyCode::Char('q' | 'Q') | KeyCode::Esc) {
             return false;
         }
 
@@ -249,6 +256,16 @@ impl TerminalUi {
         }
 
         true
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Pass search keys to the current screen
+    fn handle_search_event(&mut self, code: KeyCode) -> bool {
+        match self.view {
+            TuiView::Processes => self.process_screen.handle_search_event(code),
+            TuiView::Finished => self.finished_screen.handle_search_event(code),
+            TuiView::System => false,
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////////
