@@ -101,62 +101,14 @@ impl TestProcesses {
     }
 
     ////////////////////////////////////////////////////////////////////////////////
+    pub fn try_get(&self, pid: i32) -> anyhow::Result<TestProcessData> {
+        self.get(pid)
+            .ok_or_else(|| anyhow::anyhow!("process {pid} is not alive"))
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
     pub fn get_all(&self) -> Vec<TestProcessData> {
         self.state.read().values().cloned().collect()
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    pub fn read_process(&self, pid: ProcessId) -> Option<VerifiedProcessInfo> {
-        self.get(pid.0).map(Self::into_verified_process)
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    pub fn read_process_list(&self) -> HashMap<ProcessId, Option<VerifiedProcessInfo>> {
-        self.get_all()
-            .into_iter()
-            .map(|process| {
-                let pid = ProcessId(process.pid);
-                (pid, Some(Self::into_verified_process(process)))
-            })
-            .collect()
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    pub fn read_process_cpu(
-        &self,
-        pid: i32,
-        expected_start_time: u64,
-    ) -> anyhow::Result<CpuRecord> {
-        let process = self.read_process_snapshot(pid)?;
-        anyhow::ensure!(
-            expected_start_time == process.start_time,
-            "starttime mismatch for PID {pid}: expected {expected_start_time}, found {}",
-            process.start_time
-        );
-
-        Ok(CpuRecord {
-            clock_ticks_per_second: TEST_CLOCK_TICKS_PER_SECOND,
-            counters: process.cpu,
-            utilization: None,
-        })
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    pub fn read_process_io(&self, pid: i32) -> anyhow::Result<StorageRecord> {
-        let process = self.read_process_snapshot(pid)?;
-        let io = process
-            .io
-            .ok_or_else(|| anyhow::anyhow!("process {pid} has no I/O access"))?;
-
-        Ok(StorageRecord {
-            counters: io,
-            rates: None,
-        })
-    }
-
-    ////////////////////////////////////////////////////////////////////////////////
-    pub fn read_process_memory(&self, pid: i32) -> anyhow::Result<MemoryRecord> {
-        Ok(self.read_process_snapshot(pid)?.memory)
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -170,11 +122,61 @@ impl TestProcesses {
             state.remove(&key.pid.0);
         }
     }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+/// methods required by TestRuntimePlatform
+impl TestProcesses {
+    ////////////////////////////////////////////////////////////////////////////////
+    pub fn read_process(&self, pid: ProcessId) -> Option<VerifiedProcessInfo> {
+        self.get(pid.0).map(Self::into_verified_process)
+    }
 
     ////////////////////////////////////////////////////////////////////////////////
-    fn read_process_snapshot(&self, pid: i32) -> anyhow::Result<TestProcessData> {
-        self.get(pid)
-            .ok_or_else(|| anyhow::anyhow!("process {pid} is not alive"))
+    pub fn read_process_list(&self) -> HashMap<ProcessId, Option<VerifiedProcessInfo>> {
+        self.get_all()
+            .into_iter()
+            .map(|e| (ProcessId(e.pid), Some(Self::into_verified_process(e))))
+            .collect()
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    pub fn read_process_cpu(
+        &self,
+        pid: i32,
+        expected_start_time: u64,
+    ) -> anyhow::Result<CpuRecord> {
+        let process = self.try_get(pid)?;
+        let actual_start_time = process.start_time;
+
+        anyhow::ensure!(
+            expected_start_time == actual_start_time,
+            "start time mismatch for PID {pid}: expected {expected_start_time}, found {actual_start_time}",
+        );
+
+        Ok(CpuRecord {
+            clock_ticks_per_second: TEST_CLOCK_TICKS_PER_SECOND,
+            counters: process.cpu,
+            utilization: None,
+        })
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    pub fn read_process_io(&self, pid: i32) -> anyhow::Result<StorageRecord> {
+        let process = self.try_get(pid)?;
+        let io = process
+            .io
+            .ok_or_else(|| anyhow::anyhow!("process {pid} has no I/O access"))?;
+
+        Ok(StorageRecord {
+            counters: io,
+            rates: None,
+        })
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    pub fn read_process_memory(&self, pid: i32) -> anyhow::Result<MemoryRecord> {
+        Ok(self.try_get(pid)?.memory)
     }
 
     ////////////////////////////////////////////////////////////////////////////////
