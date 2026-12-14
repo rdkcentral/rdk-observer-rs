@@ -40,7 +40,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_cpu(&self) -> anyhow::Result<SystemCpuRecord> {
-        unimplemented!("read_system_cpu() not yet implemented")
+        Ok(self.shared.system.read_cpu())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -50,7 +50,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_io(&self) -> anyhow::Result<Vec<SystemStorageRecord>> {
-        unimplemented!("read_system_io() not yet implemented")
+        Ok(self.shared.system.read_disks())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -60,7 +60,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_memory(&self) -> anyhow::Result<SystemMemoryRecord> {
-        unimplemented!("read_system_memory() not yet implemented")
+        Ok(self.shared.system.read_memory())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -70,11 +70,11 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_network(&self) -> anyhow::Result<Vec<SystemNetworkRecord>> {
-        unimplemented!("read_system_network() not yet implemented")
+        Ok(self.shared.system.read_network())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_system_pressure(&self) -> anyhow::Result<SystemPressureRecord> {
-        unimplemented!("read_system_pressure() not yet implemented")
+        Ok(self.shared.system.read_pressure())
     }
 }
