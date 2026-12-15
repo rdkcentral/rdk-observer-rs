@@ -6,6 +6,7 @@
 //! - processes are spawned with [TestProcess]
 
 use crate::common::test_runtime_platform::TestRuntimePlatform;
+use super::test_system::TestSystem;
 use rdk_observer_core::runtime::{Runtime, RuntimeConfig, RuntimeContext};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
@@ -28,7 +29,9 @@ pub struct TestRuntime {
 }
 
 /// State shared between test runtime components
-pub struct TestRuntimeShared {}
+pub struct TestRuntimeShared {
+    pub system: TestSystem,
+}
 
 impl TestRuntime {
     ////////////////////////////////////////////////////////////////////////////////
@@ -37,7 +40,9 @@ impl TestRuntime {
         let mut config = RuntimeConfig::default();
         config_fn(&mut config);
 
-        let shared = Arc::new(TestRuntimeShared {});
+        let shared = Arc::new(TestRuntimeShared {
+            system: TestSystem::new(),
+        });
 
         let platform = TestRuntimePlatform::new(shared.clone());
         let runtime = Runtime::new_with_platform(config, platform);
@@ -79,6 +84,12 @@ impl TestRuntime {
     /// Context of the running runtime
     pub fn context(&self) -> &RuntimeContext {
         &self.context
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// System-wide stats read by the runtime
+    pub fn system(&self) -> &TestSystem {
+        &self.shared.system
     }
 
     ////////////////////////////////////////////////////////////////////////////////
