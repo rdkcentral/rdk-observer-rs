@@ -6,6 +6,7 @@
 //! - processes are spawned with [TestProcess]
 
 use crate::common::test_runtime_platform::TestRuntimePlatform;
+use super::test_discovery::TestDiscovery;
 use super::test_system::TestSystem;
 use rdk_observer_core::runtime::{Runtime, RuntimeConfig, RuntimeContext};
 use std::sync::Arc;
@@ -31,6 +32,7 @@ pub struct TestRuntime {
 /// State shared between test runtime components
 pub struct TestRuntimeShared {
     pub system: TestSystem,
+    pub discovery: TestDiscovery,
 }
 
 impl TestRuntime {
@@ -42,6 +44,7 @@ impl TestRuntime {
 
         let shared = Arc::new(TestRuntimeShared {
             system: TestSystem::new(),
+            discovery: TestDiscovery::new(),
         });
 
         let platform = TestRuntimePlatform::new(shared.clone());
@@ -78,6 +81,7 @@ impl TestRuntime {
         };
 
         self.join_set.spawn(runtime_future);
+        self.shared.discovery.wait_open().await;
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -90,6 +94,12 @@ impl TestRuntime {
     /// System-wide stats read by the runtime
     pub fn system(&self) -> &TestSystem {
         &self.shared.system
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Source of process lifecycle events
+    pub fn discovery(&self) -> &TestDiscovery {
+        &self.shared.discovery
     }
 
     ////////////////////////////////////////////////////////////////////////////////
