@@ -11,6 +11,7 @@ license = "Apache-2.0"
 rbus-core = { git = "https://github.com/rdkcentral/ieee1905-rs" }
 rbus-provider = { git = "https://github.com/rdkcentral/ieee1905-rs"}
 tokio = { version = "1.54.1", default-features = false }
+tokio-test = "0.4.6"
 tokio-util = "0.7.20"
 neli = { version = "0.7.5", default-features = false }
 rustix = "1.1.6"
@@ -21,6 +22,7 @@ rand = "0.10.3"
 regex = "1.13.1"
 futures = "0.3.34"
 anyhow = "1"
+async-trait = "0.1.92"
 hashlink = "0.12.2"
 indexmap = "2.14.2"
 parking_lot = "0.12.5"
