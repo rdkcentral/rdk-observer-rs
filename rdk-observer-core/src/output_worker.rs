@@ -1,6 +1,6 @@
 //! Observation record preparation, encoding, and buffering worker.
 //!
-//! This module will run a worker started by `runtime` to receive process measurements
+//! This module will run a worker started by `runtime` to receive system and process measurements
 //! from `collector_worker` tasks through channels. It will prepare records while
 //! preserving timestamps, PID/start-time identities, raw and derived
 //! measurements, units, and the distinction between unavailable values and zero.
@@ -13,7 +13,8 @@
 //! describe the whole process. Sampling several targets does not imply an atomic view.
 //!
 //! The worker will use `output_encoding` and `output_model` to encode observations
-//! as Protobuf, then queue them through `output_storage` in the 500 KB in-memory
+//! as Protobuf `ObservationRecord` messages containing either a system or process
+//! record, then queue them through `output_storage` in the 500 KB in-memory
 //! ring buffer. Process lifecycle events will stay within discovery and
 //! collection coordination.
 //!
