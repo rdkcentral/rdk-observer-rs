@@ -25,7 +25,7 @@ impl TestRuntimePlatform {
 impl RuntimePlatform for TestRuntimePlatform {
     ////////////////////////////////////////////////////////////////////////////////
     fn process_discovery(&self) -> NetlinkProcessDiscovery {
-        unimplemented!("process_discovery() not yet implemented")
+        self.shared.discovery.build()
     }
 
     ////////////////////////////////////////////////////////////////////////////////
