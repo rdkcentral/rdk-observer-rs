@@ -33,11 +33,11 @@
 
 use crate::output_model::{
     BlockDeviceIdentity, CpuCounters, CpuUtilization, InterfaceCounters, IoRates, NetworkRates,
-    ObservationRecord, ProcessIdentity, ResourceRecord, StorageCounters, SystemCpuCounters,
-    SystemNetworkInterfaceIdentity, SystemRecord, SystemResourceRecord, SystemStorageCounters,
+    ObservationRecord, ProcessIdentity, ProcessRecord, ResourceRecord, StorageCounters,
+    SystemCpuCounters, SystemNetworkInterfaceIdentity, SystemRecord, SystemResourceRecord,
+    SystemStorageCounters,
 };
 use crate::process_registry::{ProcessKey, ProcessRegistryEvent, RegisteredProcess};
-use crate::process_worker::ProcessId;
 use crate::runtime::RuntimeContext;
 use rustix::time::{ClockId, clock_gettime};
 use std::collections::{HashMap, HashSet};
@@ -52,18 +52,12 @@ use tracing::{error, info, instrument, trace, warn};
 /// Safeguard to limit number of processes that can be collected at the same time
 static PROCESS_COLLECTION_CONCURRENCY: Semaphore = Semaphore::const_new(4);
 
-#[derive(Debug)]
-pub enum CollectorEvent {
-    System(SystemRecord),
-    Process((ProcessId, ObservationRecord)),
-}
-
 /// Worker that collect system/process stats with some interval
 pub struct CollectorWorker {
     /// current runtime context
     context: RuntimeContext,
     /// events produced to outside consumer
-    output_events_tx: tokio::sync::mpsc::Sender<CollectorEvent>,
+    output_events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
     /// per_pid workers
     per_pid_workers: HashMap<ProcessKey, AbortHandle>,
     /// collector tasks join set
@@ -75,7 +69,7 @@ impl CollectorWorker {
     #[instrument(skip_all, "collector")]
     pub async fn run(
         context: RuntimeContext,
-        events_tx: tokio::sync::mpsc::Sender<CollectorEvent>,
+        events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
     ) {
         let (snapshot, mut process_registry_events_rx) =
             context.process_registry.subscribe_with_snapshot();
@@ -172,7 +166,7 @@ impl CollectorWorker {
 ////////////////////////////////////////////////////////////////////////////////
 struct SystemWorker {
     context: RuntimeContext,
-    events_tx: tokio::sync::mpsc::Sender<CollectorEvent>,
+    events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
     last_cpu_record: Option<(Duration, SystemCpuCounters)>,
     last_io_records: Option<(
         Duration,
@@ -187,7 +181,7 @@ struct SystemWorker {
 impl SystemWorker {
     ////////////////////////////////////////////////////////////////////////////////
     #[instrument(skip_all, "collector/system")]
-    async fn run(context: RuntimeContext, events_tx: tokio::sync::mpsc::Sender<CollectorEvent>) {
+    async fn run(context: RuntimeContext, events_tx: tokio::sync::mpsc::Sender<ObservationRecord>) {
         trace!("started");
 
         let mut interval = tokio::time::interval(context.config.system_collection_interval);
@@ -288,7 +282,9 @@ impl SystemWorker {
             resource: SystemResourceRecord::Storage(records),
         };
         self.context.system_registry.update(&record);
-        self.events_tx.send(CollectorEvent::System(record)).await?;
+        self.events_tx
+            .send(ObservationRecord::System(record))
+            .await?;
 
         Ok(())
     }
@@ -340,7 +336,9 @@ impl SystemWorker {
             resource: SystemResourceRecord::Cpu(record),
         };
         self.context.system_registry.update(&record);
-        self.events_tx.send(CollectorEvent::System(record)).await?;
+        self.events_tx
+            .send(ObservationRecord::System(record))
+            .await?;
 
         Ok(())
     }
@@ -361,7 +359,9 @@ impl SystemWorker {
             resource: SystemResourceRecord::Memory(record),
         };
         self.context.system_registry.update(&record);
-        self.events_tx.send(CollectorEvent::System(record)).await?;
+        self.events_tx
+            .send(ObservationRecord::System(record))
+            .await?;
 
         Ok(())
     }
@@ -382,7 +382,9 @@ impl SystemWorker {
             resource: SystemResourceRecord::Pressure(record),
         };
         self.context.system_registry.update(&record);
-        self.events_tx.send(CollectorEvent::System(record)).await?;
+        self.events_tx
+            .send(ObservationRecord::System(record))
+            .await?;
 
         Ok(())
     }
@@ -440,7 +442,9 @@ impl SystemWorker {
             resource: SystemResourceRecord::Network(records),
         };
         self.context.system_registry.update(&record);
-        self.events_tx.send(CollectorEvent::System(record)).await?;
+        self.events_tx
+            .send(ObservationRecord::System(record))
+            .await?;
 
         Ok(())
     }
@@ -449,7 +453,7 @@ impl SystemWorker {
 ////////////////////////////////////////////////////////////////////////////////
 struct PerPidWorker {
     context: RuntimeContext,
-    pending_events: Vec<CollectorEvent>,
+    pending_events: Vec<ObservationRecord>,
     process: ProcessKey,
     last_cpu_record: Option<(Duration, CpuCounters)>,
     last_storage_record: Option<(Duration, StorageCounters)>,
@@ -461,7 +465,7 @@ impl PerPidWorker {
     async fn run(
         context: RuntimeContext,
         process: ProcessKey,
-        events_tx: tokio::sync::mpsc::Sender<CollectorEvent>,
+        events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
     ) {
         trace!("started");
 
@@ -524,7 +528,7 @@ impl PerPidWorker {
         let (mut io, mut cpu, mut memory) = (None, None, None);
 
         for event in &self.pending_events {
-            let CollectorEvent::Process((_, record)) = event else {
+            let ObservationRecord::Process(record) = event else {
                 continue;
             };
 
@@ -602,7 +606,7 @@ impl PerPidWorker {
         }
 
         self.last_storage_record = Some((ts_monotonic, record.counters.clone()));
-        self.schedule_record(ObservationRecord {
+        self.schedule_record(ProcessRecord {
             process_identity: self.process_identity(),
             timestamp_unix_ns: ts_unix_epoch.as_nanos() as u64,
             timestamp_monotonic_ns: ts_monotonic.as_nanos() as u64,
@@ -645,7 +649,7 @@ impl PerPidWorker {
         }
 
         self.last_cpu_record = Some((ts_monotonic, record.counters.clone()));
-        self.schedule_record(ObservationRecord {
+        self.schedule_record(ProcessRecord {
             process_identity: self.process_identity(),
             timestamp_unix_ns: ts_unix_epoch.as_nanos() as u64,
             timestamp_monotonic_ns: ts_monotonic.as_nanos() as u64,
@@ -665,7 +669,7 @@ impl PerPidWorker {
         let ts_monotonic = get_monotonic_time();
         let ts_unix_epoch = get_unix_epoch_time();
 
-        self.schedule_record(ObservationRecord {
+        self.schedule_record(ProcessRecord {
             process_identity: self.process_identity(),
             timestamp_unix_ns: ts_unix_epoch.as_nanos() as u64,
             timestamp_monotonic_ns: ts_monotonic.as_nanos() as u64,
@@ -685,9 +689,8 @@ impl PerPidWorker {
     }
 
     ////////////////////////////////////////////////////////////////////////////////
-    fn schedule_record(&mut self, record: ObservationRecord) {
-        self.pending_events
-            .push(CollectorEvent::Process((self.process.pid, record)));
+    fn schedule_record(&mut self, record: ProcessRecord) {
+        self.pending_events.push(ObservationRecord::Process(record));
     }
 }
 

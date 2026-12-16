@@ -44,7 +44,8 @@
 //! failures, and manage startup and shutdown. Pending record handling and
 //! failure policies remain to be defined.
 
-use crate::collector_worker::{CollectorEvent, CollectorWorker};
+use crate::collector_worker::CollectorWorker;
+use crate::output_model::ObservationRecord;
 use crate::process_filter::ProcessFilter;
 use crate::process_registry::{ProcessRegistry, ProcessRegistryWriter};
 use crate::process_worker::ProcessWorker;
@@ -226,7 +227,7 @@ impl Runtime {
     ////////////////////////////////////////////////////////////////////////////////
     fn build_collector_worker(
         &self,
-        tx: tokio::sync::mpsc::Sender<CollectorEvent>,
+        tx: tokio::sync::mpsc::Sender<ObservationRecord>,
         start_delay: Option<Duration>,
     ) -> impl Future<Output = ()> + 'static {
         let context = self.context.clone();
