@@ -5,9 +5,10 @@
 //! - lifecycle events triggered through [TestDiscovery]
 //! - processes are spawned with [TestProcess]
 
-use crate::common::test_runtime_platform::TestRuntimePlatform;
 use super::test_discovery::TestDiscovery;
+use super::test_process::{TestProcess, TestProcessData, TestProcesses};
 use super::test_system::TestSystem;
+use crate::common::test_runtime_platform::TestRuntimePlatform;
 use rdk_observer_core::runtime::{Runtime, RuntimeConfig, RuntimeContext};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
@@ -32,6 +33,7 @@ pub struct TestRuntime {
 /// State shared between test runtime components
 pub struct TestRuntimeShared {
     pub system: TestSystem,
+    pub processes: TestProcesses,
     pub discovery: TestDiscovery,
 }
 
@@ -44,6 +46,7 @@ impl TestRuntime {
 
         let shared = Arc::new(TestRuntimeShared {
             system: TestSystem::new(),
+            processes: TestProcesses::default(),
             discovery: TestDiscovery::new(),
         });
 
@@ -100,6 +103,28 @@ impl TestRuntime {
     /// Source of process lifecycle events
     pub fn discovery(&self) -> &TestDiscovery {
         &self.shared.discovery
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Spawns a sleeping userspace process with the next free PID and a new start time
+    pub fn spawn(&self, comm: &str) -> TestProcess {
+        self.spawn_with(comm, |_| {})
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Same as [TestRuntime::spawn], but allows adjusting the defaults
+    pub fn spawn_with(
+        &self,
+        comm: &str,
+        configure: impl FnOnce(&mut TestProcessData),
+    ) -> TestProcess {
+        let pid = self.next_pid();
+        let comm = comm.to_string();
+        let start_time = self.next_start_time();
+        let mut data = TestProcessData::new(pid, comm, start_time);
+        configure(&mut data);
+
+        TestProcess::spawn(self.shared.clone(), data)
     }
 
     ////////////////////////////////////////////////////////////////////////////////

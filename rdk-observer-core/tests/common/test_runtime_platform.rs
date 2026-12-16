@@ -30,12 +30,12 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_process(&self, pid: ProcessId) -> anyhow::Result<Option<VerifiedProcessInfo>> {
-        unimplemented!("read_process({pid}) not yet implemented")
+        Ok(self.shared.processes.read_process(pid))
     }
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_process_list(&self) -> anyhow::Result<HashMap<ProcessId, Option<VerifiedProcessInfo>>> {
-        unimplemented!("read_process_list() not yet implemented")
+        Ok(self.shared.processes.read_process_list())
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -45,7 +45,9 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_process_cpu(&self, pid: i32, expected_start_time: u64) -> anyhow::Result<CpuRecord> {
-        unimplemented!("read_process_cpu({pid}, {expected_start_time}) not yet implemented")
+        self.shared
+            .processes
+            .read_process_cpu(pid, expected_start_time)
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -55,7 +57,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_process_io(&self, pid: i32) -> anyhow::Result<StorageRecord> {
-        unimplemented!("read_process_io({pid}) not yet implemented")
+        self.shared.processes.read_process_io(pid)
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -65,7 +67,7 @@ impl RuntimePlatform for TestRuntimePlatform {
 
     ////////////////////////////////////////////////////////////////////////////////
     fn read_process_memory(&self, pid: i32) -> anyhow::Result<MemoryRecord> {
-        unimplemented!("read_process_memory({pid}) not yet implemented")
+        self.shared.processes.read_process_memory(pid)
     }
 
     ////////////////////////////////////////////////////////////////////////////////

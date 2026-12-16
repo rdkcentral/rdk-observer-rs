@@ -3,12 +3,14 @@
 //! - [test_runtime::TestRuntime]: the real runtime on a test-controlled platform
 //! - [test_system::TestSystem]: in-memory system-wide CPU, memory, pressure, storage, and network records
 //! - [test_discovery::TestDiscovery]: lifecycle events, can stall or drop them
+//! - [test_process::TestProcess]: one in-memory process and its events
 
 #![allow(dead_code)]
 
+pub mod test_discovery;
+pub mod test_process;
 pub mod test_runtime;
 pub mod test_runtime_platform;
-pub mod test_discovery;
 pub mod test_system;
 
 use std::time::Duration;
