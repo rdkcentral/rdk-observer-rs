@@ -7,6 +7,16 @@ package rdk.observer.v1;
 // new package version. Optional measurements distinguish unavailable from zero.
 // Message boundaries and batching belong to the delivery protocol.
 
+// One system, normal process, or forensic observation.
+// record is required by the application.
+message ObservationRecord {
+  oneof record {
+    SystemRecord system = 1;
+    ProcessRecord process = 2;
+    ProcessRecord forensic = 3;
+  }
+}
+
 // =============================================================================
 // System records
 // =============================================================================

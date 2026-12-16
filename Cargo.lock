@@ -1719,6 +1719,7 @@ dependencies = [
  "rbus-core",
  "rbus-provider",
  "rdk-observer-core",
+ "regex",
  "tokio",
  "tracing",
  "tracing-subscriber",

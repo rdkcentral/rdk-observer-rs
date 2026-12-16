@@ -5,6 +5,7 @@
 //! observations to generated messages and serialize them using `prost`. They
 //! preserve identities, sampling timestamps, thread entries, and the distinction
 //! between unavailable measurements and zero.
+//! All encoders emit an `ObservationRecord` containing a system, process, or forensic record.
 //! The delivery protocol defines record framing and batching.
 
 use crate::output_model as model;
@@ -15,12 +16,23 @@ pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/rdk.observer.v1.rs"));
 }
 
-/// Encodes one process observation as an unframed Protobuf message.
-pub fn encode_process(record: model::ObservationRecord) -> Vec<u8> {
-    process_message(record).encode_to_vec()
+/// Encodes any collected observation in an unframed Protobuf `ObservationRecord`.
+pub fn encode(record: model::ObservationRecord) -> Vec<u8> {
+    match record {
+        model::ObservationRecord::System(record) => encode_system(record),
+        model::ObservationRecord::Process(record) => encode_process(record),
+        model::ObservationRecord::Forensic(record) => encode_forensic_process(record),
+    }
 }
 
-/// Encodes one forensic observation in the Protobuf `ProcessRecord` format.
+/// Encodes one process observation in an unframed Protobuf `ObservationRecord`.
+pub fn encode_process(record: model::ProcessRecord) -> Vec<u8> {
+    encode_record(proto::observation_record::Record::Process(process_message(
+        record,
+    )))
+}
+
+/// Encodes one forensic process observation in an unframed Protobuf `ObservationRecord`.
 pub fn encode_forensic_process(record: model::ForensicObservationRecord) -> Vec<u8> {
     use model::ForensicResourceRecord;
     use proto::process_record::Resource;
@@ -39,18 +51,28 @@ pub fn encode_forensic_process(record: model::ForensicObservationRecord) -> Vec<
         }),
     };
 
-    process_envelope(
-        record.process_identity,
-        record.timestamp_unix_ns,
-        record.timestamp_monotonic_ns,
-        resource,
-    )
-    .encode_to_vec()
+    encode_record(proto::observation_record::Record::Forensic(
+        process_envelope(
+            record.process_identity,
+            record.timestamp_unix_ns,
+            record.timestamp_monotonic_ns,
+            resource,
+        ),
+    ))
 }
 
-/// Encodes one system observation as an unframed Protobuf message.
+/// Encodes one system observation in an unframed Protobuf `ObservationRecord`.
 pub fn encode_system(record: model::SystemRecord) -> Vec<u8> {
-    system_message(record).encode_to_vec()
+    encode_record(proto::observation_record::Record::System(system_message(
+        record,
+    )))
+}
+
+fn encode_record(record: proto::observation_record::Record) -> Vec<u8> {
+    proto::ObservationRecord {
+        record: Some(record),
+    }
+    .encode_to_vec()
 }
 
 fn system_message(record: model::SystemRecord) -> proto::SystemRecord {
@@ -177,7 +199,7 @@ fn io_rates_message(rates: model::IoRates) -> proto::IoRates {
     }
 }
 
-fn process_message(record: model::ObservationRecord) -> proto::ProcessRecord {
+fn process_message(record: model::ProcessRecord) -> proto::ProcessRecord {
     use model::ResourceRecord;
     use proto::process_record::Resource;
 
@@ -344,13 +366,48 @@ mod tests {
     use super::*;
     use proto::system_record::Resource;
 
+    #[test]
+    fn process_observation_preserves_identity_timestamps_and_measurements() {
+        let record = model::ProcessRecord {
+            process_identity: model::ProcessIdentity {
+                pid: 42,
+                start_time_ticks: 100,
+                logical_label: Some("target".into()),
+                security_label: None,
+            },
+            timestamp_unix_ns: 123,
+            timestamp_monotonic_ns: 456,
+            resource: model::ResourceRecord::Memory(model::MemoryRecord {
+                virtual_bytes: None,
+                resident_bytes: Some(0),
+                proportional_bytes: Some(64),
+            }),
+        };
+        let expected = process_message(record.clone());
+        let bytes = encode(model::ObservationRecord::Process(record));
+        let decoded = proto::ObservationRecord::decode(bytes.as_slice()).unwrap();
+        let Some(proto::observation_record::Record::Process(decoded)) = decoded.record else {
+            panic!("expected process observation");
+        };
+        assert_eq!(decoded, expected);
+        let memory = match decoded.resource.unwrap() {
+            proto::process_record::Resource::Memory(memory) => memory,
+            _ => panic!("expected memory"),
+        };
+        assert_eq!(memory.resident_bytes, Some(0));
+        assert_eq!(memory.virtual_bytes, None);
+    }
+
     fn round_trip(resource: model::SystemResourceRecord) -> Resource {
-        let bytes = encode_system(model::SystemRecord {
+        let bytes = encode(model::ObservationRecord::System(model::SystemRecord {
             timestamp_unix_ns: 123,
             timestamp_monotonic_ns: 456,
             resource,
-        });
-        let decoded = proto::SystemRecord::decode(bytes.as_slice()).unwrap();
+        }));
+        let decoded = proto::ObservationRecord::decode(bytes.as_slice()).unwrap();
+        let Some(proto::observation_record::Record::System(decoded)) = decoded.record else {
+            panic!("expected system observation");
+        };
         assert_eq!(
             (decoded.timestamp_unix_ns, decoded.timestamp_monotonic_ns),
             (123, 456)
@@ -361,18 +418,23 @@ mod tests {
     fn forensic_round_trip(
         resource: model::ForensicResourceRecord,
     ) -> proto::process_record::Resource {
-        let bytes = encode_forensic_process(model::ForensicObservationRecord {
-            process_identity: model::ProcessIdentity {
-                pid: 42,
-                start_time_ticks: 100,
-                logical_label: None,
-                security_label: None,
+        let bytes = encode(model::ObservationRecord::Forensic(
+            model::ForensicObservationRecord {
+                process_identity: model::ProcessIdentity {
+                    pid: 42,
+                    start_time_ticks: 100,
+                    logical_label: None,
+                    security_label: None,
+                },
+                timestamp_unix_ns: 123,
+                timestamp_monotonic_ns: 456,
+                resource,
             },
-            timestamp_unix_ns: 123,
-            timestamp_monotonic_ns: 456,
-            resource,
-        });
-        let decoded = proto::ProcessRecord::decode(bytes.as_slice()).unwrap();
+        ));
+        let decoded = proto::ObservationRecord::decode(bytes.as_slice()).unwrap();
+        let Some(proto::observation_record::Record::Forensic(decoded)) = decoded.record else {
+            panic!("expected forensic observation");
+        };
         let identity = decoded.process_identity.unwrap();
         assert_eq!((identity.pid, identity.start_time_ticks), (42, 100));
         assert_eq!(

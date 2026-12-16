@@ -14,6 +14,14 @@
 //! These types describe the data passed to `output_encoding`, which will map
 //! records to shared Protobuf messages and serialize them using `prost`.
 
+/// A collected observation ready for output encoding.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ObservationRecord {
+    System(SystemRecord),
+    Process(ProcessRecord),
+    Forensic(ForensicObservationRecord),
+}
+
 // -----------------------------------------------------------------------------
 // System record
 // -----------------------------------------------------------------------------
@@ -166,7 +174,7 @@ pub struct PressureStallRecord {
 
 /// A timestamped resource observation associated with a process.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ObservationRecord {
+pub struct ProcessRecord {
     /// Identity of the process to which this observation belongs.
     pub process_identity: ProcessIdentity,
     /// Sampling time in nanoseconds since the Unix epoch.
