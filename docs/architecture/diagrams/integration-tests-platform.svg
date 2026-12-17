@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="825" height="790" viewBox="0 0 825 790"
+     font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" text-anchor="middle">
+    <!-- background -->
+    <rect x="0" y="0" width="825" height="790" rx="12" fill="#FFFFFF"/>
+
+    <!-- ===== tests folder ===== -->
+    <rect x="22" y="16" width="780" height="326" rx="12" fill="#F9FAFB" stroke="#9CA3AF" stroke-width="1.5"
+          stroke-dasharray="6 4"/>
+    <text x="412" y="46" font-size="14" fill="#4B5563"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">/rdk-observer-core/tests
+    </text>
+
+    <!-- connectors (drawn first, boxes cover the ends) -->
+    <g stroke="#6B7280" stroke-width="1.5" fill="none">
+        <path d="M228,119 H330"/>
+        <path d="M142,162 V216"/>
+        <path d="M204,440 V486"/>
+        <path d="M412,440 V486"/>
+        <path d="M621,440 V486"/>
+        <path d="M204,570 V606"/>
+        <path d="M470,570 V606"/>
+        <path d="M621,570 V606"/>
+    </g>
+
+    <!-- test code -->
+    <rect x="55" y="75" width="173" height="87" rx="10" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1.5"/>
+    <text x="141" y="124" font-size="16" font-weight="600" fill="#111827">TestRuntime</text>
+    <rect x="330" y="75" width="440" height="87" rx="10" fill="#E7F6EC" stroke="#2F9E5B" stroke-width="1.5"/>
+    <text x="550" y="124" font-size="16" font-weight="600" fill="#14532D">Integration Tests</text>
+
+    <!-- ===== injected platform ===== -->
+    <rect x="55" y="216" width="715" height="112" rx="10" fill="#FFF4E0" stroke="#E0922F" stroke-width="1.5"/>
+    <text x="412" y="246" font-size="16" font-weight="700" fill="#7C4A03">Test Runtime Platform</text>
+
+    <!-- injection columns: double -> component it feeds -->
+    <g fill="none" stroke="#E0922F" stroke-width="1.5" stroke-dasharray="5 4">
+        <rect x="105" y="270" width="197" height="186" rx="10"/>
+        <rect x="314" y="270" width="196" height="186" rx="10"/>
+        <rect x="523" y="270" width="197" height="186" rx="10"/>
+    </g>
+    <g font-size="15" font-weight="600" fill="#7C4A03">
+        <text x="204" y="301">TestSystem</text>
+        <text x="412" y="301">TestProcesses</text>
+        <text x="621" y="301">TestDiscovery</text>
+    </g>
+
+    <!-- components fed by the mocks -->
+    <g font-size="15" font-weight="500" fill="#111827">
+        <rect x="117" y="351" width="173" height="89" rx="10" fill="#FFFFFF" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="204" y="391">System</text>
+        <text x="204" y="411">Collectors</text>
+        <rect x="326" y="351" width="173" height="89" rx="10" fill="#FFFFFF" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="412" y="391">Process</text>
+        <text x="412" y="411">Collectors</text>
+        <rect x="535" y="351" width="173" height="89" rx="10" fill="#FFFFFF" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="621" y="391">Process</text>
+        <text x="621" y="411">Discovery</text>
+    </g>
+
+    <!-- ===== runtime ===== -->
+    <rect x="55" y="470" width="715" height="270" rx="12" fill="#F5F8FF" stroke="#3B6FD8" stroke-width="1.5"/>
+    <text x="412" y="724" font-size="16" font-weight="700" fill="#1E3A8A">Runtime</text>
+
+    <g font-size="15" font-weight="500" fill="#111827">
+        <rect x="117" y="486" width="382" height="84" rx="10" fill="#FFFFFF" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="308" y="533">Collector Worker</text>
+        <rect x="535" y="486" width="173" height="84" rx="10" fill="#FFFFFF" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="621" y="523">Process</text>
+        <text x="621" y="543">Worker</text>
+    </g>
+
+    <g font-size="15" font-weight="600" fill="#1E3A8A">
+        <rect x="117" y="606" width="277" height="88" rx="10" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="255" y="655">System Registry</text>
+        <rect x="431" y="606" width="277" height="88" rx="10" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="570" y="655">Process Registry</text>
+    </g>
+
+    <!-- ===== legend ===== -->
+    <g font-size="12" fill="#374151" text-anchor="start">
+        <rect x="55" y="755" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="1.5"/>
+        <text x="77" y="766">Test harness</text>
+        <rect x="160" y="755" width="14" height="14" rx="3" fill="#FFF4E0" stroke="#E0922F" stroke-width="1.5"/>
+        <text x="182" y="766">Injected mocks</text>
+        <rect x="305" y="755" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="327" y="766">Real component</text>
+        <rect x="465" y="755" width="14" height="14" rx="3" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="1.5"/>
+        <text x="487" y="766">State asserted by tests</text>
+        <rect x="645" y="755" width="14" height="14" rx="3" fill="#E7F6EC" stroke="#2F9E5B" stroke-width="1.5"/>
+        <text x="667" y="766">Tests</text>
+    </g>
+</svg>
