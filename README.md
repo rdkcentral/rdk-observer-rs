@@ -603,3 +603,4 @@ Argument parsing, configuration loading, and logging initialization will be adde
 - [ADR-0003: Discover Processes with procfs and Netlink; Reserve eBPF for Forensics](docs/architecture/adr/0003-trigger-process-capture-with-bpf-events.md)
 - [ADR-0004: Observation Record Format Decision (Protobuf)](docs/architecture/adr/0004-observation-record-format-decision.md)
 - [ADR-0005: Trigger and Bound Forensic Capture](docs/architecture/adr/0005-trigger-and-bound-forensic-capture.md)
+- [ADR-0006: Run Integration Tests on an Injected Platform](docs/architecture/adr/0006-run-integration-tests-on-an-injected-platform.md)
