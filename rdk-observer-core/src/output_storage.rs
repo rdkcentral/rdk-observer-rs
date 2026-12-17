@@ -1,12 +1,38 @@
-//! In-memory observation record buffering.
+//! Bounded FIFO storage for encoded Protobuf observations
 //!
-//! This module will provide functions to store encoded Protobuf records in an
-//! in-memory ring buffer used by `output_worker`. Records will be available for
-//! subsequent consumption through an interface still to be defined. The buffer
-//! will occupy at most 500 KB (500,000 bytes), including record data and bookkeeping.
-//! Functions will support adding and retrieving records within that limit.
-//!
-//! Handling a full buffer and oversized records remains to be defined.
-//! Serialization will belong to `output_encoding`; `output_worker` will prepare
-//! and store records. The consuming component and record removal policy remain
-//! to be defined separately.
+//! The encoded bytes include the observation type
+//! Each record also uses four bytes for its length
+
+mod file_backend;
+mod memory_backend;
+
+use async_trait::async_trait;
+pub use memory_backend::MemoryStorage;
+
+////////////////////////////////////////////////////////////////////////////////
+// Storage API
+////////////////////////////////////////////////////////////////////////////////
+
+/// Record losses from a single write
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WriteReport {
+    pub evicted_records: usize,
+    pub rejected_records: usize,
+}
+
+#[async_trait]
+pub trait OutputStorage: Send + Sync {
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Store one complete record and evict the oldest records if needed
+    /// A record larger than the buffer is rejected without any evictions
+    async fn write(&self, data: &[u8]) -> anyhow::Result<WriteReport>;
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Wait for a record, then remove the oldest one and append it to `data`
+    async fn read(&self, data: &mut Vec<u8>) -> anyhow::Result<()>;
+
+    ////////////////////////////////////////////////////////////////////////////////
+    /// Remove the oldest record and append it to `data` if available
+    /// If the buffer is empty, return None and leave `data` unchanged
+    async fn try_read(&self, data: &mut Vec<u8>) -> anyhow::Result<Option<()>>;
+}
