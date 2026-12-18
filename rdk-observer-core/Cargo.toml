@@ -8,8 +8,9 @@ publish = false
 
 [dependencies]
 tokio = { workspace = true, features = ["rt", "sync", "fs", "time"] }
+memmap2.workspace = true
 neli = { workspace = true, features = ["async", "sync"] }
-rustix = { workspace = true, features = ["time"] }
+rustix = { workspace = true, features = ["fs", "time"] }
 procfs.workspace = true
 libc.workspace = true
 rand.workspace = true

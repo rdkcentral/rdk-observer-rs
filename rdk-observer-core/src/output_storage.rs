@@ -1,12 +1,13 @@
 //! Bounded FIFO storage for encoded Protobuf observations
 //!
 //! The encoded bytes include the observation type
-//! Each record also uses four bytes for its length
+//! Each backend counts its own bookkeeping length
 
 mod file_backend;
 mod memory_backend;
 
 use async_trait::async_trait;
+pub use file_backend::FileStorage;
 pub use memory_backend::MemoryStorage;
 
 ////////////////////////////////////////////////////////////////////////////////
