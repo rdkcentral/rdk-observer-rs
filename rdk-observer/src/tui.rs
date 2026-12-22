@@ -291,3 +291,18 @@ impl TerminalUi {
         frame.render_widget(tabs, area);
     }
 }
+
+#[cfg(test)]
+mod coverity_examples {
+    // Intentional fixture for Coverity's NON_RETURN_FUNCTION checker.
+    #[allow(dead_code)]
+    fn non_returning_function() {
+        loop {}
+    }
+
+    // Intentional fixture for Coverity's CHECKED_RETURN checker.
+    #[allow(dead_code)]
+    fn unchecked_result() {
+        let _ = std::fs::read_to_string("coverity-fixture");
+    }
+}
