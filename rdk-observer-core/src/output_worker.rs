@@ -24,3 +24,28 @@
 //! buffer overflow policy, and input channel backpressure remain to be defined.
 //! Preparation, encoding, and buffering failures will be reported to the runtime.
 //! Pending record handling during shutdown also remains to be defined.
+
+use crate::output_model::ObservationRecord;
+use crate::runtime::RuntimeContext;
+use tracing::info;
+
+////////////////////////////////////////////////////////////////////////////////
+pub struct OutputWorker {
+    context: RuntimeContext,
+}
+
+impl OutputWorker {
+    ////////////////////////////////////////////////////////////////////////////////
+    pub fn new(context: RuntimeContext) -> Self {
+        Self { context }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    pub async fn run(self, events: async_channel::Receiver<ObservationRecord>) {
+        while let Ok(record) = events.recv().await {
+            let buffer = crate::output_encoding::encode(record);
+            // todo: pass record to storage when it is implemented
+        }
+        info!("events rx channel closed, stopping the worker");
+    }
+}

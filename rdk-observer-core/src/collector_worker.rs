@@ -57,7 +57,7 @@ pub struct CollectorWorker {
     /// current runtime context
     context: RuntimeContext,
     /// events produced to outside consumer
-    output_events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
+    output_events_tx: async_channel::Sender<ObservationRecord>,
     /// per_pid workers
     per_pid_workers: HashMap<ProcessKey, AbortHandle>,
     /// collector tasks join set
@@ -67,10 +67,7 @@ pub struct CollectorWorker {
 impl CollectorWorker {
     ////////////////////////////////////////////////////////////////////////////////
     #[instrument(skip_all, "collector")]
-    pub async fn run(
-        context: RuntimeContext,
-        events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
-    ) {
+    pub async fn run(context: RuntimeContext, events_tx: async_channel::Sender<ObservationRecord>) {
         let (snapshot, mut process_registry_events_rx) =
             context.process_registry.subscribe_with_snapshot();
 
@@ -166,7 +163,7 @@ impl CollectorWorker {
 ////////////////////////////////////////////////////////////////////////////////
 struct SystemWorker {
     context: RuntimeContext,
-    events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
+    events_tx: async_channel::Sender<ObservationRecord>,
     last_cpu_record: Option<(Duration, SystemCpuCounters)>,
     last_io_records: Option<(
         Duration,
@@ -181,7 +178,7 @@ struct SystemWorker {
 impl SystemWorker {
     ////////////////////////////////////////////////////////////////////////////////
     #[instrument(skip_all, "collector/system")]
-    async fn run(context: RuntimeContext, events_tx: tokio::sync::mpsc::Sender<ObservationRecord>) {
+    async fn run(context: RuntimeContext, events_tx: async_channel::Sender<ObservationRecord>) {
         trace!("started");
 
         let mut interval = tokio::time::interval(context.config.system_collection_interval);
@@ -465,7 +462,7 @@ impl PerPidWorker {
     async fn run(
         context: RuntimeContext,
         process: ProcessKey,
-        events_tx: tokio::sync::mpsc::Sender<ObservationRecord>,
+        events_tx: async_channel::Sender<ObservationRecord>,
     ) {
         trace!("started");
 

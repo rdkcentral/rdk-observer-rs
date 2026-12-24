@@ -46,6 +46,7 @@
 
 use crate::collector_worker::CollectorWorker;
 use crate::output_model::ObservationRecord;
+use crate::output_worker::OutputWorker;
 use crate::process_filter::ProcessFilter;
 use crate::process_registry::{ProcessRegistry, ProcessRegistryWriter};
 use crate::process_worker::ProcessWorker;
@@ -172,7 +173,7 @@ impl Runtime {
     pub async fn run(self) -> anyhow::Result<()> {
         debug!("runtime started");
 
-        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        let (tx, rx) = async_channel::bounded(64);
 
         let mut process_workers = JoinSet::new();
         process_workers.spawn(self.build_process_worker(None));
@@ -180,12 +181,11 @@ impl Runtime {
         let mut collector_workers = JoinSet::new();
         collector_workers.spawn(self.build_collector_worker(tx.clone(), None));
 
+        let mut output_workers = JoinSet::new();
+        output_workers.spawn(self.build_output_worker(rx.clone(), None));
+
         loop {
             select! {
-                Some(event) = rx.recv() => {
-                    // todo: link to output collector when implemented
-                    info!("{event:?}");
-                }
                 result = process_workers.join_next() => {
                     if let Some(Err(e)) = result {
                         error!("process worker failed: {e}");
@@ -203,6 +203,13 @@ impl Runtime {
                     }
                     info!("collector worker restarting in {WORKER_RESTART_DELAY:?}");
                     collector_workers.spawn(self.build_collector_worker(tx.clone(), Some(WORKER_RESTART_DELAY)));
+                }
+                result = output_workers.join_next() => {
+                    if let Some(Err(e)) = result {
+                        error!("output worker failed: {e}");
+                    }
+                    info!("output worker restarting in {WORKER_RESTART_DELAY:?}");
+                    output_workers.spawn(self.build_output_worker(rx.clone(), Some(WORKER_RESTART_DELAY)));
                 }
             }
         }
@@ -227,7 +234,7 @@ impl Runtime {
     ////////////////////////////////////////////////////////////////////////////////
     fn build_collector_worker(
         &self,
-        tx: tokio::sync::mpsc::Sender<ObservationRecord>,
+        tx: async_channel::Sender<ObservationRecord>,
         start_delay: Option<Duration>,
     ) -> impl Future<Output = ()> + 'static {
         let context = self.context.clone();
@@ -237,6 +244,22 @@ impl Runtime {
                 tokio::time::sleep(start_delay).await;
             }
             CollectorWorker::run(context, tx).await
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////
+    fn build_output_worker(
+        &self,
+        rx: async_channel::Receiver<ObservationRecord>,
+        start_delay: Option<Duration>,
+    ) -> impl Future<Output = ()> + 'static {
+        let context = self.context.clone();
+
+        async move {
+            if let Some(start_delay) = start_delay {
+                tokio::time::sleep(start_delay).await;
+            }
+            OutputWorker::new(context).run(rx).await
         }
     }
 }
