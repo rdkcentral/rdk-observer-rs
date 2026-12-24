@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-tokio = { workspace = true, features = ["rt", "sync", "fs", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "fs", "time"] }
 neli = { workspace = true, features = ["async", "sync"] }
 rustix = { workspace = true, features = ["time"] }
 procfs.workspace = true

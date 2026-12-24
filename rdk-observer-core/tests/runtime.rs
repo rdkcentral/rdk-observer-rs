@@ -3,8 +3,9 @@ mod common;
 use crate::common::wait_until;
 use common::test_runtime::TestRuntime;
 use rdk_observer_core::output_model::{
-    BlockDeviceIdentity, CpuCounters, MemoryRecord, PressureResourceRecord, PressureStallRecord,
-    StorageCounters, SystemCpuCounters, SystemCpuRecord, SystemMemoryRecord, SystemPressureRecord,
+    BlockDeviceIdentity, CpuCounters, InterfaceCounters, MemoryRecord, PressureResourceRecord,
+    PressureStallRecord, StorageCounters, SystemCpuCounters, SystemCpuRecord, SystemMemoryRecord,
+    SystemNetworkInterfaceIdentity, SystemNetworkRecord, SystemPressureRecord,
     SystemStorageCounters, SystemStorageRecord,
 };
 use rdk_observer_core::process_filter::ProcessFilter;
@@ -54,6 +55,24 @@ async fn system_registry_collects_every_resource() {
         },
         rates: None,
     };
+    let network = SystemNetworkRecord {
+        interface_identity: SystemNetworkInterfaceIdentity {
+            interface_index: 2,
+            network_namespace_inode: 99,
+            name: "eth0".to_string(),
+        },
+        counters: InterfaceCounters {
+            rx_bytes: 4096,
+            tx_bytes: 2048,
+            rx_packets: 40,
+            tx_packets: 20,
+            rx_errors: 1,
+            tx_errors: 2,
+            rx_dropped: 3,
+            tx_dropped: 4,
+        },
+        rates: None,
+    };
     let stall = PressureStallRecord {
         avg10_percent: 2.5,
         avg60_percent: 1.0,
@@ -74,6 +93,7 @@ async fn system_registry_collects_every_resource() {
     system.set_cpu(&cpu);
     system.set_memory(&memory);
     system.set_disks(std::slice::from_ref(&disk));
+    system.set_network(std::slice::from_ref(&network));
     system.set_pressure(&pressure);
     runtime.start().await;
 
@@ -97,6 +117,10 @@ async fn system_registry_collects_every_resource() {
             .last_pressure_record
             .as_ref()
             .filter(|(_, e)| *e == pressure)?;
+        snapshot
+            .last_network_records
+            .as_ref()
+            .filter(|(_, e)| !e.is_empty())?;
         Some(snapshot)
     })
     .await;
@@ -105,6 +129,11 @@ async fn system_registry_collects_every_resource() {
     assert_eq!(disks.len(), 1);
     assert_eq!(disks[0].device_identity, disk.device_identity);
     assert_eq!(disks[0].counters, disk.counters);
+
+    let (_, interfaces) = snapshot.last_network_records.unwrap();
+    assert_eq!(interfaces.len(), 1);
+    assert_eq!(interfaces[0].interface_identity, network.interface_identity);
+    assert_eq!(interfaces[0].counters, network.counters);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -158,6 +187,47 @@ async fn system_cpu_utilization_is_derived_from_consecutive_samples() {
 
     assert!(utilization.interval_ns > 0);
     assert!(utilization.percent.sub(50.0).abs() < 0.1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+#[tokio::test]
+async fn system_network_rates_are_derived_from_consecutive_samples() {
+    let mut runtime = TestRuntime::new(|config| {
+        config.system_collection_interval = FAST_COLLECTION_INTERVAL;
+    });
+    runtime.start().await;
+    let registry = &runtime.context().system_registry;
+
+    // transmitted bytes grow twice as fast as received bytes between any two samples
+    let mut bytes = 0;
+    let rates = wait_until("system network rates", || {
+        bytes += 1000;
+        runtime.system().set_network(&[SystemNetworkRecord {
+            interface_identity: SystemNetworkInterfaceIdentity {
+                interface_index: 2,
+                network_namespace_inode: 99,
+                name: "eth0".to_string(),
+            },
+            counters: InterfaceCounters {
+                rx_bytes: bytes,
+                tx_bytes: bytes * 2,
+                ..Default::default()
+            },
+            rates: None,
+        }]);
+
+        let (_, records) = registry.get_snapshot().last_network_records?;
+        // collections can happen without a change in between
+        records
+            .first()?
+            .rates
+            .filter(|e| e.rx_bytes_per_second.is_some_and(|e| e > 0.0))
+    })
+    .await;
+
+    assert!(rates.interval_ns > 0);
+    let ratio = rates.tx_bytes_per_second.unwrap() / rates.rx_bytes_per_second.unwrap();
+    assert!(ratio.sub(2.0).abs() < 0.001);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
